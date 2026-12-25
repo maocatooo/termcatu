@@ -1,0 +1,37 @@
+{
+  "name": "termcatu",
+  "version": "0.1.0",
+  "description": "TERMCATU Agent：把本机终端（PowerShell / bash）通过 Cloudflare Worker 暴露出去，网页端输入连接码即可连接",
+  "type": "module",
+  "bin": {
+    "termcatu": "agent.js"
+  },
+  "files": [
+    "agent.js",
+    "deploy",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node agent.js"
+  },
+  "keywords": [
+    "termcatu",
+    "terminal",
+    "web-terminal",
+    "webssh",
+    "cloudflare",
+    "cloudflare-workers",
+    "pty",
+    "remote-shell"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@lydell/node-pty": "^1.2.0-beta.19",
+    "http-proxy-agent": "^9.1.1",
+    "https-proxy-agent": "^9.1.2",
+    "ws": "^8.23.4"
+  }
+}

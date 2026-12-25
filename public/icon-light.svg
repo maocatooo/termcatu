@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="TERMCATU light">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e6efff"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 猫耳（圆角、浅蓝、收在窗后，不抢视线） -->
+  <path d="M11.5 23 C11.5 23 12.6 10.5 14 7 C14.9 5 17.2 5 18.8 6.4 C22.6 9.6 26.4 12.7 29.5 15.2 Z" fill="url(#body)" stroke="#a9c5ee" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M52.5 23 C52.5 23 51.4 10.5 50 7 C49.1 5 46.8 5 45.2 6.4 C41.4 9.6 37.6 12.7 34.5 15.2 Z" fill="url(#body)" stroke="#a9c5ee" stroke-width="2" stroke-linejoin="round"/>
+
+  <!-- 终端窗（同时是猫脸） -->
+  <rect x="8.5" y="16" width="47" height="42" rx="12.5" fill="url(#body)" stroke="#a9c5ee" stroke-width="2"/>
+
+  <!-- 眨眼: > -->
+  <path d="M19 28 L28.5 36.5 L19 45" fill="none" stroke="#2563eb" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 光标: _ -->
+  <rect x="33.5" y="39" width="15" height="6" rx="3" fill="#1e293b"/>
+</svg>

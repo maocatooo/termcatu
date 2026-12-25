@@ -1,0 +1,758 @@
+#!/usr/bin/env node
+/**
+ * TERMCATU Agent —— 把本机终端通过 Cloudflare 暴露出去。
+ *
+ *   node agent.js
+ *   node agent.js --server http://127.0.0.1:8787   # 本地调试
+ *
+ * 启动后会生成一个 12 位连接码（XXXX-XXXX-XXXX），在网页端输入该连接码即可连接本机终端。
+ * 每次启动都会生成新的连接码；想让连接码固定，可传 --code。
+ *
+ * 也支持环境变量：TERMCATU_SERVER / TERMCATU_CODE / TERMCATU_NAME / TERMCATU_SHELL / TERMCATU_CWD
+ */
+import { spawn as spawnChild } from 'node:child_process';
+import { randomInt } from 'node:crypto';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { HttpProxyAgent } from 'http-proxy-agent';
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import os from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import process from 'node:process';
+import WebSocket from 'ws';
+
+const DEFAULT_SERVER = 'https://term.catu.cc';
+
+const HELP = `TERMCATU Agent
+
+用法:
+  termcatu [选项]          （npx termcatu 或全局安装后）
+  node agent.js [选项]     （在 agent 目录用源码运行）
+
+可选:
+  --server <url>      Worker 地址，默认 ${DEFAULT_SERVER}（本地调试用 http://127.0.0.1:8787）
+  --code <code>       指定连接码（12 位，字母数字，不含 I O 0 1），不传则每次启动随机生成
+  --code-file <path>   把当前连接码写入该文件（0600 权限），方便 systemd / 任务计划等服务化部署查看
+  --name <name>       页面上显示的名称，默认取主机名
+  --proxy <url>       通过 HTTP 代理连接 Worker，如 http://127.0.0.1:7890（也支持环境变量 HTTPS_PROXY 等）
+  --shell <path>      要启动的 shell，Windows 默认 powershell.exe，其他默认 $SHELL
+  --cwd <dir>         初始工作目录，默认当前目录
+  --cols <n> --rows <n> 初始终端尺寸，默认 120x30
+  -d, --daemon        转入后台运行，打印 PID / 连接码 / 日志路径后立即返回
+                      日志与连接码默认写到 ~/.termcatu/（Windows: %USERPROFILE%\\.termcatu\\）
+
+环境变量: TERMCATU_SERVER, TERMCATU_CODE, TERMCATU_CODE_FILE, TERMCATU_NAME, TERMCATU_SHELL, TERMCATU_CWD,
+          TERMCATU_PROXY, HTTPS_PROXY, HTTP_PROXY, ALL_PROXY
+
+启动后屏幕上会显示连接码，把它填到网页端即可连接。
+`;
+
+// ---------- 参数 ----------
+
+function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '-h' || a === '--help') {
+      out.help = true;
+      continue;
+    }
+    if (a === '-d' || a === '--daemon' || a === '-daemon') {
+      out.d = true;
+      continue;
+    }
+    if (!a.startsWith('--')) continue;
+    const eq = a.indexOf('=');
+    if (eq > 0) {
+      out[a.slice(2, eq)] = a.slice(eq + 1);
+      continue;
+    }
+    const key = a.slice(2);
+    const next = argv[i + 1];
+    if (next === undefined || next.startsWith('--')) {
+      out[key] = true;
+    } else {
+      out[key] = next;
+      i++;
+    }
+  }
+  return out;
+}
+
+function clampInt(v, min, max, fallback) {
+  const n = Number.parseInt(v, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+// 与 Worker 保持一致：去掉容易混淆的 I / O / 0 / 1
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const CODE_LEN = 12;
+
+function normalizeCode(input) {
+  if (typeof input !== 'string') return null;
+  const s = input.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (s.length !== CODE_LEN) return null;
+  for (const ch of s) if (!CODE_ALPHABET.includes(ch)) return null;
+  return s;
+}
+
+function generateCode() {
+  let s = '';
+  for (let i = 0; i < CODE_LEN; i++) s += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+  return s;
+}
+
+function formatCode(code) {
+  return code.replace(/(.{4})(?=.)/g, '$1-');
+}
+
+function log(...parts) {
+  const ts = new Date().toISOString().slice(11, 19);
+  console.log(`[${ts}]`, ...parts);
+}
+
+function prettyOs() {
+  switch (process.platform) {
+    case 'win32':
+      return 'Windows';
+    case 'darwin':
+      return 'macOS';
+    case 'linux':
+      return 'Linux';
+    default:
+      return os.type();
+  }
+}
+
+const args = parseArgs(process.argv.slice(2));
+if (args.help) {
+  console.log(HELP);
+  process.exit(0);
+}
+
+const isWin = process.platform === 'win32';
+
+/** 后台运行时的默认目录：~/.termcatu（Windows 为 %USERPROFILE%\.termcatu） */
+function daemonPaths() {
+  const base = join(os.homedir(), '.termcatu');
+  return {
+    dir: base,
+    logFile: join(base, 'agent.log'),
+    pidFile: join(base, 'agent.pid'),
+    codeFile: join(base, isWin ? 'code.txt' : 'code'),
+  };
+}
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+/** 本机 / 局域网地址：这些地址用明文 http/ws 调试不会把数据发到公网 */
+function isLocalOrPrivateHost(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  if (!h) return false;
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (h === '::1' || h === '[::1]') return true;
+  if (h.endsWith('.local') || h.endsWith('.lan') || h.endsWith('.internal')) return true;
+  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const a = Number(v4[1]);
+    const b = Number(v4[2]);
+    if (a === 127 || a === 10) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 169 && b === 254) return true;
+    return false;
+  }
+  if (h.startsWith('[') && h.endsWith(']')) {
+    const v6 = h.slice(1, -1);
+    if (v6 === '::1') return true;
+    if (/^f[cd]/.test(v6) || /^fe80:/.test(v6)) return true;
+  }
+  // 单标签主机名（如局域网里的 PC 名）
+  if (!h.includes('.')) return true;
+  return false;
+}
+
+/** 给 shell 的环境变量：去掉属于 agent 自身的内部变量，避免连接码 / 码文件路径进入远程终端环境 */
+function shellEnv(extra = {}) {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (/^termcatu_(code|code_file|proxy)$/i.test(k)) continue;
+    env[k] = v;
+  }
+  return { ...env, ...extra };
+}
+
+function stopHint(pid) {
+  return isWin ? `taskkill /PID ${pid} /F` : `kill ${pid}`;
+}
+
+// -d：把自身以脱离终端的方式重新拉起，自身打印信息后退出
+if (args.d && !args['daemon-child']) {
+  const paths = daemonPaths();
+  const explicitCodeFile = args['code-file'] || process.env.TERMCATU_CODE_FILE || '';
+  const codeFilePath = explicitCodeFile ? resolve(String(explicitCodeFile)) : paths.codeFile;
+  const serverShown = String(args.server || process.env.TERMCATU_SERVER || DEFAULT_SERVER)
+    .trim()
+    .replace(/\/+$/, '');
+
+  // 已有后台实例在跑就不要再起一个
+  try {
+    if (existsSync(paths.pidFile)) {
+      const oldPid = Number.parseInt(readFileSync(paths.pidFile, 'utf8').trim(), 10);
+      if (oldPid > 0 && pidAlive(oldPid)) {
+        console.error(`已有后台 agent 在运行 (PID ${oldPid})，请先停止: ${stopHint(oldPid)}`);
+        process.exit(1);
+      }
+      try {
+        unlinkSync(paths.pidFile);
+      } catch {}
+    }
+  } catch {}
+
+  try {
+    mkdirSync(paths.dir, { recursive: true, mode: 0o700 });
+    try {
+      chmodSync(paths.dir, 0o700);
+    } catch {}
+  } catch (err) {
+    console.error(`无法创建后台目录 ${paths.dir}: ${err.message}`);
+    process.exit(1);
+  }
+
+  // 清掉上一轮遗留的连接码，避免父进程读到旧码
+  try {
+    unlinkSync(codeFilePath);
+  } catch {}
+
+  const childArgs = process.argv.slice(2).filter((a) => a !== '-d' && a !== '--daemon' && a !== '-daemon');
+  childArgs.push('--daemon-child', '--code-file', codeFilePath);
+
+  let logFd;
+  try {
+    // 日志可能含连接码输出，仅本人可读
+    logFd = openSync(paths.logFile, 'a', 0o600);
+    try {
+      chmodSync(paths.logFile, 0o600);
+    } catch {}
+  } catch (err) {
+    console.error(`无法打开日志文件 ${paths.logFile}: ${err.message}`);
+    process.exit(1);
+  }
+
+  const child = spawnChild(process.execPath, [resolve(process.argv[1]), ...childArgs], {
+    detached: true,
+    stdio: ['ignore', logFd, logFd],
+    windowsHide: true,
+    cwd: process.cwd(),
+  });
+  let exited = false;
+  child.once('exit', () => {
+    exited = true;
+  });
+  child.unref();
+  try {
+    closeSync(logFd);
+  } catch {}
+
+  // 等子进程写出连接码（最多 4 秒）
+  const deadline = Date.now() + 4000;
+  let codeText = '';
+  while (Date.now() < deadline) {
+    if (existsSync(codeFilePath)) {
+      try {
+        codeText = readFileSync(codeFilePath, 'utf8').trim();
+      } catch {}
+      if (codeText) break;
+    }
+    if (exited) break;
+    await new Promise((r) => setTimeout(r, 120));
+  }
+
+  if (!child.pid || (exited && !codeText)) {
+    console.error(`后台启动失败，请查看日志: ${paths.logFile}`);
+    process.exit(1);
+  }
+
+  console.log('TERMCATU Agent 已转入后台运行');
+  console.log(`  PID    : ${child.pid}`);
+  console.log(`  Worker : ${serverShown}`);
+  if (codeText) console.log(`  连接码 : ${codeText}`);
+  console.log(`  连接码文件: ${codeFilePath}`);
+  console.log(`  日志   : ${paths.logFile}`);
+  console.log(`  停止   : ${stopHint(child.pid)}`);
+  process.exit(0);
+}
+
+const daemonChild = Boolean(args['daemon-child']);
+
+const server = String(args.server || process.env.TERMCATU_SERVER || DEFAULT_SERVER)
+  .trim()
+  .replace(/\/+$/, '');
+const displayName = String(args.name || process.env.TERMCATU_NAME || os.hostname());
+const cwd = String(args.cwd || process.env.TERMCATU_CWD || process.cwd());
+const shell = String(
+  args.shell || process.env.TERMCATU_SHELL || (isWin ? 'powershell.exe' : process.env.SHELL || '/bin/bash'),
+);
+
+let code;
+const rawCode = args.code || process.env.TERMCATU_CODE;
+if (rawCode) {
+  code = normalizeCode(String(rawCode));
+  if (!code) {
+    console.error('连接码格式不正确：需要 12 位，只能包含 A-Z 和 2-9（不含 I O 0 1）');
+    process.exit(1);
+  }
+} else {
+  code = generateCode();
+}
+
+if (!server) {
+  console.error('--server 不能为空\n');
+  console.error(HELP);
+  process.exit(1);
+}
+if (!/^https?:\/\//i.test(server)) {
+  console.error('--server 必须以 http:// 或 https:// 开头');
+  process.exit(1);
+}
+let serverUrl;
+try {
+  serverUrl = new URL(server);
+} catch {
+  console.error(`--server 地址不合法: ${server}`);
+  process.exit(1);
+}
+if (serverUrl.protocol === 'http:' && !isLocalOrPrivateHost(serverUrl.hostname)) {
+  console.error('出于安全考虑：公网地址必须使用 https://，否则连接码与终端内容会明文传输');
+  console.error(`如果要连接局域网/本机调试地址，请使用 http://127.0.0.1 或内网 IP；当前为: ${server}`);
+  process.exit(1);
+}
+
+const rawCodeFile = args['code-file'] || process.env.TERMCATU_CODE_FILE || '';
+const codeFile = rawCodeFile ? resolve(String(rawCodeFile)) : '';
+if (codeFile) {
+  try {
+    mkdirSync(dirname(codeFile), { recursive: true, mode: 0o700 });
+    const tmp = `${codeFile}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${formatCode(code)}\n`, { mode: 0o600 });
+    renameSync(tmp, codeFile);
+    try {
+      chmodSync(codeFile, 0o600);
+    } catch {}
+  } catch (err) {
+    console.error(`[agent] 无法写入连接码文件 ${codeFile}: ${err.message}`);
+  }
+}
+
+// 后台模式：记录 PID，退出时清理（只删自己写的那个）
+if (daemonChild) {
+  const pidFile = daemonPaths().pidFile;
+  try {
+    mkdirSync(dirname(pidFile), { recursive: true });
+    writeFileSync(pidFile, `${process.pid}\n`, { mode: 0o600 });
+  } catch (err) {
+    console.error(`[agent] 无法写入 PID 文件 ${pidFile}: ${err.message}`);
+  }
+  process.on('exit', () => {
+    try {
+      if (readFileSync(pidFile, 'utf8').trim() === String(process.pid)) unlinkSync(pidFile);
+    } catch {}
+  });
+}
+
+function isLocalHost(hostname) {
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '[::1]' ||
+    hostname.endsWith('.localhost')
+  );
+}
+
+function maskProxy(u) {
+  try {
+    const p = new URL(u);
+    if (p.username) p.username = '***';
+    if (p.password) p.password = '***';
+    return p.toString();
+  } catch {
+    return u;
+  }
+}
+
+/** 解析要用的代理：--proxy / TERMCATU_PROXY 优先，其次环境变量（本地调试地址不自动走代理）。 */
+function resolveProxy() {
+  const explicit = String(args.proxy || process.env.TERMCATU_PROXY || '').trim();
+  if (explicit) return explicit;
+  const target = new URL(server);
+  if (isLocalHost(target.hostname)) return '';
+  const env = process.env;
+  const names =
+    target.protocol === 'https:'
+      ? ['HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy', 'HTTP_PROXY', 'http_proxy']
+      : ['HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'];
+  for (const name of names) {
+    const v = env[name];
+    if (v && String(v).trim()) return String(v).trim();
+  }
+  return '';
+}
+
+let proxyUrl = '';
+const rawProxy = resolveProxy();
+if (rawProxy) {
+  let parsed;
+  try {
+    parsed = new URL(rawProxy);
+  } catch {
+    console.error(`代理地址不合法: ${rawProxy}`);
+    process.exit(1);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    console.error(`不支持的代理协议 ${parsed.protocol}，请填写 HTTP 代理，如 http://127.0.0.1:7890`);
+    process.exit(1);
+  }
+  proxyUrl = parsed.toString();
+}
+
+let cols = clampInt(args.cols, 20, 500, 120);
+let rows = clampInt(args.rows, 5, 200, 30);
+
+function shellArgs() {
+  const base = shell.toLowerCase();
+  if (isWin) return base.endsWith('powershell.exe') || base.endsWith('pwsh.exe') ? ['-NoLogo'] : [];
+  return ['-l'];
+}
+
+// ---------- PTY 后端：优先 node-pty 预编译包，失败时降级为管道模式 ----------
+
+async function loadPty() {
+  for (const name of ['@lydell/node-pty', 'node-pty']) {
+    try {
+      const mod = await import(name);
+      const lib = mod.default ?? mod;
+      if (lib && typeof lib.spawn === 'function') return lib;
+    } catch {
+      // 没装或二进制不兼容，继续尝试下一个
+    }
+  }
+  return null;
+}
+
+const ptyLib = await loadPty();
+
+class Session {
+  constructor() {
+    this.proc = null;
+    this.gen = 0;
+    this.onData = () => {};
+    this.onExit = () => {};
+  }
+
+  start() {
+    this.stop();
+    const gen = ++this.gen;
+    if (ptyLib) {
+      const proc = ptyLib.spawn(shell, shellArgs(), {
+        name: 'xterm-256color',
+        cols,
+        rows,
+        cwd,
+        env: shellEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor' }),
+      });
+      this.proc = proc;
+      proc.onData((d) => {
+        if (this.gen === gen) this.onData(Buffer.from(d, 'utf8'));
+      });
+      proc.onExit(({ exitCode, signal }) => {
+        if (this.gen !== gen) return;
+        this.proc = null;
+        this.onExit(exitCode ?? null, signal);
+      });
+      return;
+    }
+    // 降级：无 PTY，仅管道（无行编辑/回声，但能跑命令）
+    const proc = spawnChild(shell, shellArgs(), {
+      cwd,
+      env: shellEnv({ TERM: 'dumb' }),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    this.proc = proc;
+    proc.stdout.on('data', (d) => this.gen === gen && this.onData(d));
+    proc.stderr.on('data', (d) => this.gen === gen && this.onData(d));
+    proc.on('error', (err) => {
+      if (this.gen === gen) this.onData(Buffer.from(`\r\n[agent] 启动 shell 失败: ${err.message}\r\n`));
+    });
+    proc.on('exit', (exitCode) => {
+      if (this.gen !== gen) return;
+      this.proc = null;
+      this.onExit(exitCode ?? null, null);
+    });
+  }
+
+  write(buf) {
+    if (!this.proc) return;
+    try {
+      if (ptyLib) this.proc.write(buf.toString('utf8'));
+      else this.proc.stdin.write(buf);
+    } catch (err) {
+      log('写入失败:', err.message);
+    }
+  }
+
+  resize(c, r) {
+    if (!this.proc) return;
+    if (ptyLib) {
+      try {
+        this.proc.resize(c, r);
+      } catch {}
+    }
+  }
+
+  stop() {
+    this.gen++;
+    const proc = this.proc;
+    this.proc = null;
+    if (!proc) return;
+    try {
+      proc.kill();
+    } catch {}
+  }
+}
+
+const session = new Session();
+session.start();
+
+// ---------- 连接管理 ----------
+
+const wsUrl = `${server.replace(/^http/i, 'ws')}/ws/agent?code=${encodeURIComponent(code)}`;
+let wsAgent;
+if (proxyUrl) {
+  wsAgent = new URL(wsUrl).protocol === 'wss:' ? new HttpsProxyAgent(proxyUrl) : new HttpProxyAgent(proxyUrl);
+}
+let ws = null;
+let attempt = 0;
+let reconnectTimer = null;
+let pingTimer = null;
+let lastAlive = Date.now();
+let shuttingDown = false;
+let hintedTimeout = false;
+
+function sendJson(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(JSON.stringify(obj));
+    } catch {}
+  }
+}
+
+session.onData = (buf) => {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(buf);
+    } catch {}
+  }
+};
+
+session.onExit = (exitCode, signal) => {
+  log(`shell 已退出 (code=${exitCode}${signal ? `, signal=${signal}` : ''})`);
+  sendJson({ type: 'exit', code: exitCode });
+};
+
+function hello() {
+  sendJson({
+    type: 'hello',
+    name: displayName,
+    host: os.hostname(),
+    os: `${prettyOs()} ${os.release()}`,
+    shell,
+    cwd,
+    cols,
+    rows,
+  });
+}
+
+function stopPing() {
+  if (pingTimer) {
+    clearInterval(pingTimer);
+    pingTimer = null;
+  }
+}
+
+function connect() {
+  if (shuttingDown) return;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+
+  const sock = new WebSocket(wsUrl, {
+    handshakeTimeout: 15000,
+    maxPayload: 1024 * 1024,
+    ...(wsAgent ? { agent: wsAgent } : {}),
+  });
+  ws = sock;
+
+  sock.on('open', () => {
+    if (ws !== sock) return;
+    attempt = 0;
+    lastAlive = Date.now();
+    log('已连接服务器，等待网页端输入连接码…');
+    hello();
+    stopPing();
+    pingTimer = setInterval(() => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (Date.now() - lastAlive > 45000) {
+        log('心跳超时，重新连接');
+        try {
+          ws.terminate();
+        } catch {}
+        return;
+      }
+      try {
+        ws.ping();
+      } catch {}
+    }, 20000);
+  });
+
+  sock.on('message', (data, isBinary) => {
+    lastAlive = Date.now();
+    if (isBinary) {
+      session.write(Buffer.isBuffer(data) ? data : Buffer.from(data));
+      return;
+    }
+    let msg;
+    try {
+      msg = JSON.parse(data.toString('utf8'));
+    } catch {
+      return;
+    }
+    handleControl(msg);
+  });
+
+  sock.on('pong', () => {
+    lastAlive = Date.now();
+  });
+
+  sock.on('close', (closeCode, reason) => {
+    if (ws !== sock) return;
+    ws = null;
+    stopPing();
+    if (shuttingDown) return;
+    if (closeCode === 4001) {
+      console.error(`✖ 连接码 ****-****-${code.slice(-4)} 已被另一个 agent 占用，本进程退出。`);
+      shutdown('replaced');
+      return;
+    }
+    const why = reason?.length ? ` ${reason.toString()}` : '';
+    log(`连接关闭 (${closeCode}${why})`);
+    scheduleReconnect();
+  });
+
+  sock.on('error', (err) => {
+    if (ws !== sock) return;
+    if (err.code === 'ECONNREFUSED' || err.code === 'ENOTFOUND' || err.code === 'ETIMEDOUT') {
+      log(`连接失败: ${err.message}`);
+    } else {
+      log(`连接错误: ${err.message}`);
+    }
+    if (!hintedTimeout && /handshake has timed out/i.test(err.message || '')) {
+      hintedTimeout = true;
+      log('提示: 浏览器能打开站点但这里握手超时，多半是本机(node)到 Worker 的网络不通，而不是服务端问题。');
+      log('  可以试: 1) 给 agent 加代理  --proxy http://127.0.0.1:7890（换成你的代理 HTTP 端口）');
+      log('          2) 或打开代理软件的 TUN/全局模式后重试');
+    }
+  });
+}
+
+function handleControl(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  switch (msg.type) {
+    case 'welcome':
+      break;
+    case 'resize': {
+      const c = clampInt(msg.cols, 2, 500, cols);
+      const r = clampInt(msg.rows, 1, 200, rows);
+      if (c !== cols || r !== rows) {
+        cols = c;
+        rows = r;
+        session.resize(cols, rows);
+      }
+      break;
+    }
+    case 'restart':
+      log('收到重启 Shell 请求');
+      session.start();
+      break;
+    case 'ping':
+      sendJson({ type: 'pong', t: msg.t ?? null });
+      break;
+    default:
+      break;
+  }
+}
+
+function scheduleReconnect() {
+  if (shuttingDown) return;
+  const delay = Math.min(1000 * 2 ** attempt, 30000) + Math.floor(Math.random() * 1000);
+  attempt = Math.min(attempt + 1, 6);
+  log(`${Math.round(delay / 1000)} 秒后重连…`);
+  reconnectTimer = setTimeout(connect, delay);
+}
+
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearTimeout(reconnectTimer);
+  stopPing();
+  session.stop();
+  try {
+    ws?.close(1000, 'agent shutdown');
+  } catch {}
+  setTimeout(() => process.exit(signal === 'replaced' ? 1 : 0), 200);
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGHUP', () => shutdown('SIGHUP'));
+
+const pretty = formatCode(code);
+const line = '═'.repeat(pretty.length + 16);
+
+log('TERMCATU Agent 已启动');
+log(`  系统   : ${prettyOs()} ${os.release()}`);
+log(`  Shell  : ${shell}${ptyLib ? '' : '  [降级模式: 无 PTY]'}`);
+log(`  目录   : ${cwd}`);
+log(`  Worker : ${server}`);
+if (proxyUrl) log(`  代理   : ${maskProxy(proxyUrl)}`);
+if (codeFile) log(`  码文件 : ${codeFile}`);
+if (daemonChild) {
+  // 后台进程的 stdout 会写入日志文件，不把连接码明文写进日志
+  log('  连接码 : 已写入码文件（不在日志中显示，请查看上面的码文件）');
+} else {
+  console.log('');
+  console.log(`  ╔${line}╗`);
+  console.log(`  ║   连接码:  ${pretty}    ║`);
+  console.log(`  ╚${line}╝`);
+  console.log('');
+  log(`在网页端输入上面的连接码即可连接本机终端（连接码每次启动都会变化）`);
+}
+
+connect();

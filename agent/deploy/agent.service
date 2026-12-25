@@ -1,0 +1,21 @@
+[Unit]
+Description=TERMCATU Agent (Web 终端)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/termcatu/agent
+EnvironmentFile=/etc/agent.env
+ExecStart=/usr/bin/node agent.js --code-file /run/agent/code
+Restart=always
+RestartSec=3
+# 连接码写到 /run/agent/code，服务停止时自动清理
+RuntimeDirectory=agent
+RuntimeDirectoryMode=0755
+# 推荐用普通用户运行（不要用 root）；如需要，取消下面两行注释并改成你的用户名
+# User=termcatu
+# Group=termcatu
+
+[Install]
+WantedBy=multi-user.target

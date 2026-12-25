@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TERMCATU · 连接电脑</title>
+    <link rel="icon" href="/icon-light.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-light-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon-light.png" />
+    <meta name="theme-color" content="#0b0f14" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-icon" src="/icon-light.svg" width="26" height="26" alt="" />
+        <span class="brand-logo">TERM<span>CATU</span></span>
+        <span class="brand-sub">输入电脑上的连接码，打开它的终端</span>
+      </div>
+    </header>
+
+    <main class="center">
+      <form class="card" id="join-form" autocomplete="off">
+        <h1>连接电脑</h1>
+        <p class="sub">在电脑上启动 agent，把它屏幕上显示的 12 位连接码填到下面。</p>
+
+        <div class="field">
+          <label for="code">连接码</label>
+          <input
+            id="code"
+            class="code-input"
+            type="text"
+            inputmode="latin"
+            autocapitalize="characters"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="14"
+            placeholder="XXXX-XXXX-XXXX"
+            autofocus
+          />
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" id="join-btn">连接</button>
+        <p class="error" id="join-error"></p>
+
+        <div id="recent" class="recent hidden">
+          <div class="recent-head">
+            <span>最近连接</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="recent-clear">清空</button>
+          </div>
+          <div id="recent-list" class="recent-list"></div>
+        </div>
+
+        <p class="hint">
+          还没有启动 agent？在要访问的电脑上运行：<br />
+          <code>node agent.js</code>
+        </p>
+      </form>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

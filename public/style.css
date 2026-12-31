@@ -429,28 +429,13 @@ pre.code {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   padding: 6px 14px;
   border-top: 1px solid var(--border);
   background: var(--panel);
   font-size: 12px;
   color: var(--muted);
-}
-.term-statusbar .keys {
-  font-family: var(--mono);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.term-statusbar .keys kbd {
-  font-family: var(--mono);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 0 5px;
-  background: var(--panel-2);
-  color: var(--text);
-  font-size: 11px;
 }
 
 /* 连接断开的全屏遮罩提示 */
@@ -509,5 +494,4 @@ pre.code {
   .brand-sub { display: none; }
   .main { padding: 18px 12px 36px; }
   .machines { grid-template-columns: 1fr; }
-  .term-statusbar .keys { display: none; }
 }

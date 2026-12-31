@@ -175,15 +175,6 @@ term.attachCustomKeyEventHandler((e) => {
   return true;
 });
 
-elTerm.addEventListener('contextmenu', (e) => {
-  if (term.hasSelection()) {
-    e.preventDefault();
-    navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
-    term.clearSelection();
-  }
-  // 没有选中时不拦截：浏览器原生 paste 事件会由 xterm 的隐藏输入框处理
-});
-
 // ---------- WebSocket ----------
 
 let connectSeq = 0;

@@ -5,7 +5,7 @@
 <h1 align="center">TERMCATU</h1>
 
 <p align="center">
-  基于 Cloudflare 免费套餐的 Web 终端：电脑上运行一个 agent，就能在浏览器里操作本机终端。
+  A web terminal built on Cloudflare's free tier: run one agent on your computer and control its terminal from a browser.
 </p>
 
 <p align="center">
@@ -15,44 +15,44 @@
 </p>
 
 <p align="center">
-  简体中文 | <a href="README.en.md">English</a>
+  English | <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-## 这是什么
+## What is this
 
-- **免费**：只用 Cloudflare Worker、静态资源和 Durable Object 免费额度，不需要服务器、域名、数据库。
-- **无需账号密码**：电脑端 agent 启动时生成 12 位连接码，在网页端输入连接码，双方就连通了。
-- **真实终端**：agent 通过 PTY 启动 PowerShell / bash / zsh 等本机 shell，支持全屏程序、窗口自适应、断线重连。
-- **回放缓冲在本机**：最近 256 KB 终端输出保存在 agent 端，新打开或重连的网页由 agent 推送回放，云端不保存终端内容。
-- **可后台常驻**：支持 `-d` 后台运行，附带 systemd、launchd、Windows 任务计划安装脚本。
+- **Free**: uses only Cloudflare Workers, static assets and Durable Objects free tier. No server, domain or database required.
+- **No accounts or passwords**: the agent on your computer generates a 12-character connection code on startup. Enter that code in the browser and the two sides are connected.
+- **Real terminal**: the agent launches a local shell (PowerShell / bash / zsh, etc.) through a PTY, with full-screen apps, resize and reconnect support.
+- **Replay buffer stays local**: the last 256 KB of terminal output is kept by the agent on your computer. Newly opened or reconnected pages receive the replay from the agent; no terminal content is stored in the cloud.
+- **Runs in the background**: supports `-d` daemon mode, with installer scripts for systemd, launchd and Windows Task Scheduler.
 
-架构很简单：
-
-```text
-浏览器（termcatu 网页 / xterm.js）
-        │  WebSocket
-        ▼
-Cloudflare Worker + Durable Object（按连接码配对与转发）
-        │  WebSocket
-        ▼
-电脑上的 agent（启动本机 shell，管理终端会话与回放缓冲）
-```
-
-> Durable Object 只负责把网页端和 agent 的 WebSocket 连接配对并互相转发，以及保存很小的终端信息（名称、系统、shell、初始目录）；终端输出缓冲不放在云端。
-
-## 一键部署到 Cloudflare
-
-点击顶部的 **Deploy to Cloudflare** 按钮，登录 Cloudflare 账号并按提示确认即可。部署完成后 Cloudflare 会给出一个地址，例如：
+Architecture:
 
 ```text
-https://termcatu.<你的子域>.workers.dev
+Browser (termcatu web page / xterm.js)
+        │  WebSocket
+        ▼
+Cloudflare Worker + Durable Object (pair and relay by connection code)
+        │  WebSocket
+        ▼
+Agent on your computer (launches local shell, manages session and replay buffer)
 ```
 
-也可以之后在 Cloudflare 控制台的 Worker 设置里绑定自己的自定义域名。本项目不需要配置任何密钥、数据库或环境变量。
+> The Durable Object only pairs and relays the browser and agent WebSockets, and keeps a tiny amount of terminal info (name, OS, shell, initial cwd). Terminal output is not stored in the cloud.
 
-### 手动部署（可选）
+## One-click deploy to Cloudflare
 
-需要 Node.js 18+：
+Click the **Deploy to Cloudflare** button above, sign in to your Cloudflare account and confirm. Cloudflare will give you an address like:
+
+```text
+https://termcatu.<your-subdomain>.workers.dev
+```
+
+You can bind a custom domain later in the Worker settings in the Cloudflare dashboard. No secrets, databases or environment variables are required.
+
+### Manual deploy (optional)
+
+Requires Node.js 18+:
 
 ```bash
 npm install
@@ -60,163 +60,163 @@ npx wrangler login
 npm run deploy
 ```
 
-部署成功后终端会输出 Worker 地址，例如 `https://termcatu.xxx.workers.dev`。
+The Worker URL is printed after a successful deploy, for example `https://termcatu.xxx.workers.dev`.
 
-## 使用
+## Usage
 
-### 1. 在电脑上启动 agent
+### 1. Start the agent on your computer
 
-`--server` 填你自己的 Worker 地址。仓库里 agent 默认连的是作者部署的 `https://term.catu.cc`，自己部署后请替换成你的地址。
+Pass your own Worker URL to `--server`. The agent defaults to `https://term.catu.cc` (the author's deployment); replace it with your own address after deploying.
 
-从源码运行：
+From source:
 
 ```bash
 git clone https://github.com/maocatooo/termcatu.git
 cd termcatu
 npm install
-node agent/agent.js --server https://termcatu.<你的子域>.workers.dev
+node agent/agent.js --server https://termcatu.<your-subdomain>.workers.dev
 ```
 
-或者通过 npx：
+Or with npx:
 
 ```bash
-npx termcatu --server https://termcatu.<你的子域>.workers.dev
+npx termcatu --server https://termcatu.<your-subdomain>.workers.dev
 ```
 
-启动后终端会打印一个连接码，形如 `PZNC-YSMW-JYYT`。**连接码每次启动都会重新生成**，也可以用 `--code` 固定。
+The agent prints a connection code like `PZNC-YSMW-JYYT`. **A new code is generated on every start**; use `--code` to keep it fixed.
 
-### 2. 在网页端输入连接码
+### 2. Enter the code in the browser
 
-打开部署好的 Worker 地址，输入电脑上显示（或码文件里）的连接码，即可进入终端。
+Open your deployed Worker URL and enter the connection code shown on your computer (or in the code file) to open the terminal.
 
-- 连接码不放在 URL 里，只保存在浏览器本地；最近连过的连接码会记录在浏览器中。
-- 同一连接码只保留最新启动的 agent，旧进程会被顶下线。
-- 网页刷新或重连后，会由 agent 推送最近输出，并由前端自动重绘画面。
+- The code is never put in the URL; it is kept in browser local storage, and recently used codes are remembered in the browser.
+- Only the latest agent with a given code stays connected; older processes are kicked out.
+- After a page refresh or reconnect, the agent pushes recent output and the page redraws automatically.
 
-## 常用参数
+## Common options
 
 ```bash
-node agent/agent.js [选项]
+node agent/agent.js [options]
 ```
 
-| 参数 | 说明 |
+| Option | Description |
 | --- | --- |
-| `--server <url>` | Worker 地址，默认 `https://term.catu.cc`；本地调试用 `http://127.0.0.1:8787` |
-| `--code <code>` | 固定连接码（12 位，字母数字，不含 `I O 0 1`）；不传则每次启动随机生成 |
-| `--name <name>` | 网页上显示的名称，默认取主机名 |
-| `--proxy <url>` | 通过 HTTP 代理连接 Worker，如 `http://127.0.0.1:7890` |
-| `--shell <path>` | 要启动的 shell；Windows 默认 `powershell.exe`，Linux/macOS 默认 `$SHELL` |
-| `--cwd <dir>` | 初始工作目录，默认当前目录 |
-| `--cols <n> --rows <n>` | 初始终端尺寸，默认 `120x30` |
-| `--code-file <path>` | 把当前连接码写入指定文件（权限 0600） |
-| `-d`, `--daemon` | 转入后台运行，打印 PID / 连接码 / 日志路径后返回 |
+| `--server <url>` | Worker URL, default `https://term.catu.cc`; use `http://127.0.0.1:8787` for local dev |
+| `--code <code>` | Fixed connection code (12 chars, letters/digits without `I O 0 1`); random on each start if omitted |
+| `--name <name>` | Display name on the web page, defaults to hostname |
+| `--proxy <url>` | Connect to the Worker through an HTTP proxy, e.g. `http://127.0.0.1:7890` |
+| `--shell <path>` | Shell to launch; `powershell.exe` on Windows, `$SHELL` on Linux/macOS by default |
+| `--cwd <dir>` | Initial working directory, defaults to the current directory |
+| `--cols <n> --rows <n>` | Initial terminal size, default `120x30` |
+| `--code-file <path>` | Write the current connection code to this file (permissions 0600) |
+| `-d`, `--daemon` | Run in the background, print PID / code / log path and return |
 
-环境变量：`TERMCATU_SERVER`、`TERMCATU_CODE`、`TERMCATU_CODE_FILE`、`TERMCATU_NAME`、`TERMCATU_SHELL`、`TERMCATU_CWD`、`TERMCATU_PROXY`，以及 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`。
+Environment variables: `TERMCATU_SERVER`, `TERMCATU_CODE`, `TERMCATU_CODE_FILE`, `TERMCATU_NAME`, `TERMCATU_SHELL`, `TERMCATU_CWD`, `TERMCATU_PROXY`, and `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`.
 
-## 后台运行与开机自启
+## Background and auto-start
 
-### 临时后台运行
+### Temporary background run
 
 ```bash
-node agent/agent.js --server https://termcatu.<你的子域>.workers.dev -d
+node agent/agent.js --server https://termcatu.<your-subdomain>.workers.dev -d
 ```
 
-文件统一放在用户主目录的 `~/.termcatu/`（Windows 为 `%USERPROFILE%\.termcatu\`）：
+Files live under `~/.termcatu/` in your home directory (`%USERPROFILE%\.termcatu\` on Windows):
 
-- 连接码：Unix 为 `code`，Windows 为 `code.txt`
-- 日志：`agent.log`
-- PID：`agent.pid`
+- Connection code: `code` on Unix, `code.txt` on Windows
+- Log: `agent.log`
+- PID: `agent.pid`
 
-后台模式不会把连接码明文写进日志，请查看上面的码文件。
+Daemon mode does not write the connection code in plain text to the log; read the code file above.
 
-### 注册为系统服务
+### Install as a system service
 
-Linux（systemd）：
+Linux (systemd):
 
 ```bash
 cd agent
-sudo sh deploy/install-linux.sh https://termcatu.<你的子域>.workers.dev 我的服务器
-cat /run/agent/code          # 查看连接码
-journalctl -u agent -f       # 查看日志
+sudo sh deploy/install-linux.sh https://termcatu.<your-subdomain>.workers.dev "My Server"
+cat /run/agent/code          # view the connection code
+journalctl -u agent -f       # view logs
 ```
 
-macOS（launchd）：
+macOS (launchd):
 
 ```bash
 cd agent
-sh deploy/install-macos.sh https://termcatu.<你的子域>.workers.dev 我的Mac
+sh deploy/install-macos.sh https://termcatu.<your-subdomain>.workers.dev "My Mac"
 cat ~/.termcatu/code
 tail -f ~/Library/Logs/agent.log
 ```
 
-Windows（任务计划）：
+Windows (Task Scheduler):
 
 ```powershell
 cd agent
-powershell -ExecutionPolicy Bypass -File deploy\install-windows.ps1 -ServerUrl "https://termcatu.<你的子域>.workers.dev" -Name "我的电脑"
+powershell -ExecutionPolicy Bypass -File deploy\install-windows.ps1 -ServerUrl "https://termcatu.<your-subdomain>.workers.dev" -Name "My PC"
 notepad "$env:USERPROFILE\.termcatu\code.txt"
 ```
 
-脚本还支持传入固定连接码、隐藏控制台窗口等参数，详情见 `agent/deploy/` 内脚本头部注释。卸载命令同样在脚本注释中。
+The scripts also support a fixed connection code, hidden console window and other options; see the header comments in `agent/deploy/`. Uninstall instructions are there as well.
 
-## 本地开发
+## Local development
 
-需要两个终端：
+Use two terminals:
 
 ```bash
-# 终端 1：启动本地 Worker（默认 http://127.0.0.1:8787）
+# Terminal 1: start the local Worker (http://127.0.0.1:8787)
 npm install
 npm run dev
 
-# 终端 2：让 agent 连接本地 Worker
+# Terminal 2: connect the agent to the local Worker
 node agent/agent.js --server http://127.0.0.1:8787
 ```
 
-浏览器打开 `http://127.0.0.1:8787`，输入 agent 打印的连接码即可调试。
+Open `http://127.0.0.1:8787` in a browser and enter the connection code printed by the agent.
 
-端到端冒烟测试（需要本地 Worker 正在运行）：
+End-to-end smoke test (requires the local Worker to be running):
 
 ```bash
 npm run smoke
 ```
 
-## 常见问题
+## FAQ
 
-**agent 连不上服务，提示 `Opening handshake has timed out`？**
+**The agent cannot connect and reports `Opening handshake has timed out`?**
 
-通常是本机到 Cloudflare 的网络问题，可以给 agent 加代理：
+This is usually a network issue between your machine and Cloudflare. Run the agent through a proxy:
 
 ```bash
-node agent/agent.js --server https://termcatu.<你的子域>.workers.dev --proxy http://127.0.0.1:7890
+node agent/agent.js --server https://termcatu.<your-subdomain>.workers.dev --proxy http://127.0.0.1:7890
 ```
 
-或让代理软件开启 TUN / 全局模式后重试。本地调试地址会自动跳过代理。
+Or enable TUN / global mode in your proxy client and retry. Local debug addresses bypass the proxy automatically.
 
-**网页提示连接码无效？**
+**The web page says the connection code is invalid?**
 
-确认 agent 正在运行，并且连接码是最新的——agent 每次重启都会生成新的连接码。如果用了 systemd / 任务计划，请查看对应的码文件。
+Make sure the agent is running and the code is the latest one — every agent restart generates a new code. If you installed it with systemd or Task Scheduler, check the code file.
 
-**刷新页面后黑屏？**
+**The page is blank after refresh?**
 
-请把 agent 和 Worker 都更新到最新版本。新版由 agent 在接入时推送回放并触发终端重绘，不需要按回车才出现提示符。
+Update both the agent and the Worker to the latest version. The agent now pushes the replay buffer on connect and triggers a terminal redraw, so you do not need to press Enter to see the prompt.
 
-**能从局域网/本机用 http 调试吗？**
+**Can I use plain HTTP for local/LAN debugging?**
 
-可以，`http://` 只允许本机或局域网地址；公网地址强制使用 `https://`，避免连接码和终端内容明文传输。
+Yes. `http://` is allowed only for local or LAN addresses; public addresses require `https://` so codes and terminal data are not sent in plain text.
 
-## 安全提示
+## Security notes
 
-- 连接码等同于这台电脑的 shell 权限，请勿泄露；使用 `--code` 固定连接码时，请当作长期密码保管。
-- agent 以当前用户身份运行 shell，**不建议用 root / 管理员身份运行**。
-- agent 会把内部环境变量（连接码、码文件路径、代理）从 shell 子进程环境中剔除；码文件和日志按仅当前用户可读的权限创建。
-- 终端输出回放只保存在本机 agent 内存中，不会写入 Cloudflare 存储。
+- The connection code grants shell access to your computer. Keep it secret; if you use a fixed `--code`, treat it as a long-term password.
+- The agent runs the shell as the current user. **Do not run it as root / Administrator.**
+- The agent strips its internal environment variables (connection code, code file path, proxy) from the shell child process; the code and log files are created owner-readable only.
+- Terminal output replay stays in the agent's memory on your computer and is never written to Cloudflare storage.
 
-## 目录结构
+## Project layout
 
 ```text
-public/        网页前端（HTML / CSS / xterm.js 与本地 vendor）
-src/           Cloudflare Worker 入口与 Durable Object 转发
-agent/         本机 agent，以及 systemd / launchd / Windows 任务计划部署脚本
-scripts/       前端依赖复制与端到端冒烟测试
-wrangler.jsonc Cloudflare Worker 配置
+public/        Web frontend (HTML / CSS / xterm.js and local vendor files)
+src/           Cloudflare Worker entry and Durable Object relay
+agent/         Local agent and systemd / launchd / Windows Task Scheduler scripts
+scripts/       Frontend vendor copy and end-to-end smoke test
+wrangler.jsonc Cloudflare Worker configuration
 ```

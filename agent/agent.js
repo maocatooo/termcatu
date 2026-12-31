@@ -463,12 +463,16 @@ class Session {
   constructor() {
     this.proc = null;
     this.gen = 0;
+    this.cols = cols;
+    this.rows = rows;
     this.onData = () => {};
     this.onExit = () => {};
   }
 
   start() {
     this.stop();
+    this.cols = cols;
+    this.rows = rows;
     const gen = ++this.gen;
     if (ptyLib) {
       const proc = ptyLib.spawn(shell, shellArgs(), {
@@ -521,11 +525,29 @@ class Session {
 
   resize(c, r) {
     if (!this.proc) return;
+    this.cols = c;
+    this.rows = r;
     if (ptyLib) {
       try {
         this.proc.resize(c, r);
       } catch {}
     }
+  }
+
+  /**
+   * 通知终端里的 shell / 前台程序重绘当前画面。
+   * 网页端刷新或重连时，若服务端的回放缓冲已丢失（DO 休眠/重启），
+   * 只是同一尺寸的 resize 不会触发 SIGWINCH，这里先把 PTY 尺寸改小 1 再恢复，
+   * 确保内核向前台进程组发送 SIGWINCH，让 zsh/bash/全屏 TUI 重新输出当前画面。
+   */
+  redraw() {
+    if (!this.proc || !ptyLib) return;
+    const c = this.cols;
+    const r = this.rows;
+    try {
+      this.proc.resize(c > 2 ? c - 1 : c + 1, r);
+      this.proc.resize(c, r);
+    } catch {}
   }
 
   stop() {
@@ -700,6 +722,9 @@ function handleControl(msg) {
     case 'restart':
       log('收到重启 Shell 请求');
       session.start();
+      break;
+    case 'redraw':
+      session.redraw();
       break;
     case 'ping':
       sendJson({ type: 'pong', t: msg.t ?? null });

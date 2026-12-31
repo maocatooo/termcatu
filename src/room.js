@@ -85,6 +85,14 @@ export class TerminalRoom extends DurableObject {
         try {
           server.send(this.concatBuffer());
         } catch {}
+      } else if (online) {
+        // 回放缓冲是内存态，DO 休眠/重启后会丢失；此时让 agent 触发一次终端重绘，
+        // 否则网页端刷新后只能看到黑屏，要按回车 shell 才会重新输出提示符。
+        for (const a of this.ctx.getWebSockets('agent')) {
+          try {
+            a.send(JSON.stringify({ type: 'redraw' }));
+          } catch {}
+        }
       }
     }
 
@@ -111,6 +119,8 @@ export class TerminalRoom extends DurableObject {
             cwd: m.cwd,
           });
           this.broadcastWeb(JSON.stringify({ type: 'status', agent: true, meta }));
+          // 首个提示符可能在 WebSocket 建立前就已输出而被丢弃；缓冲为空时让 agent 触发一次重绘
+          if (this.buffer.length === 0) this.sendToAgent(JSON.stringify({ type: 'redraw' }));
         } else if (m.type === 'exit') {
           this.broadcastWeb(JSON.stringify({ type: 'exit', code: m.code ?? null }));
         } else {

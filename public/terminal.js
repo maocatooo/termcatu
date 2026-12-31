@@ -315,6 +315,13 @@ function handleControl(msg) {
       if (msg.title) document.title = `${msg.title} · TERMCATU`;
       break;
     }
+    case 'reset': {
+      // 新连接 / 重连时 agent 会推送回放缓冲，先清空旧画面避免内容重复叠加
+      try {
+        term.reset();
+      } catch {}
+      break;
+    }
     default:
       break;
   }

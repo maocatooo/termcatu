@@ -1,15 +1,13 @@
 import { DurableObject } from 'cloudflare:workers';
 
 /**
- * 每个连接码对应一个 DO 实例，在网页端与 agent 之间转发，并保留最近输出供重连回放。
+ * 每个连接码对应一个 DO 实例，只负责在网页端与 agent 之间转发、维护在线状态。
+ * 终端回放缓冲保存在 agent 端：新网页接入时由 agent 把最近输出发回来，DO 不存终端内容。
  * 连接码 = 房间密钥：agent 用码接入，网页端输入同一个码即可进入。
  */
-const MAX_BUFFER = 256 * 1024;
-
 export class TerminalRoom extends DurableObject {
   _meta = null;
-  buffer = [];
-  bufferSize = 0;
+  _proto = 0;
 
   constructor(ctx, env) {
     super(ctx, env);
@@ -36,6 +34,21 @@ export class TerminalRoom extends DurableObject {
     return this._meta;
   }
 
+  /** agent 协议版本：2 支持由 agent 推送回放缓冲；旧版（hello 不带 proto）视为 1 */
+  async loadProto() {
+    if (!this._proto) {
+      const v = await this.ctx.storage.get('agentProto');
+      this._proto = Number(v) >= 2 ? 2 : 1;
+    }
+    return this._proto;
+  }
+
+  async saveProto(v) {
+    this._proto = Number(v) >= 2 ? 2 : 1;
+    await this.ctx.storage.put('agentProto', this._proto);
+    return this._proto;
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     if (request.headers.get('Upgrade') !== 'websocket') {
@@ -46,11 +59,12 @@ export class TerminalRoom extends DurableObject {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     const meta = await this.loadMeta();
+    const online = this.ctx.getWebSockets('agent').length > 0;
 
     // 这个连接码从来没有任何 agent 接入过：直接告诉网页端无效
-    if (role === 'web' && !meta && this.ctx.getWebSockets('agent').length === 0) {
+    if (role === 'web' && !meta && !online) {
       this.ctx.acceptWebSocket(server, ['web']);
-      server.serializeAttachment({ role: 'web' });
+      server.serializeAttachment({ role: 'web', id: '', ready: true, reset: false });
       try {
         server.send(JSON.stringify({ type: 'error', reason: 'no_agent' }));
       } catch {}
@@ -58,9 +72,9 @@ export class TerminalRoom extends DurableObject {
     }
 
     this.ctx.acceptWebSocket(server, [role]);
-    server.serializeAttachment({ role });
 
     if (role === 'agent') {
+      server.serializeAttachment({ role: 'agent' });
       // 同一连接码只保留最新的 agent 连接，旧的踢掉
       for (const old of this.ctx.getWebSockets('agent')) {
         if (old !== server) {
@@ -74,25 +88,19 @@ export class TerminalRoom extends DurableObject {
       } catch {}
       this.broadcastWeb(JSON.stringify({ type: 'status', agent: true, meta }));
     } else {
-      // 新打开 / 重连的网页端：先发状态，再回放缓冲输出
-      const online = this.ctx.getWebSockets('agent').length > 0;
+      const id = crypto.randomUUID();
+      const proto = await this.loadProto();
+      // 新 agent 支持推送缓冲：先挂起该网页，等 agent 回放完再放行实时输出，保证顺序且不重复
+      const waitReplay = online && proto >= 2;
+      server.serializeAttachment({ role: 'web', id, ready: !waitReplay, reset: waitReplay });
       try {
-        server.send(
-          JSON.stringify({ type: 'status', agent: online, meta, bufferBytes: this.bufferSize || 0 }),
-        );
+        server.send(JSON.stringify({ type: 'status', agent: online, meta }));
       } catch {}
-      if (this.buffer.length) {
-        try {
-          server.send(this.concatBuffer());
-        } catch {}
+      if (waitReplay) {
+        this.sendToAgent(JSON.stringify({ type: 'web_join', id }));
       } else if (online) {
-        // 回放缓冲是内存态，DO 休眠/重启后会丢失；此时让 agent 触发一次终端重绘，
-        // 否则网页端刷新后只能看到黑屏，要按回车 shell 才会重新输出提示符。
-        for (const a of this.ctx.getWebSockets('agent')) {
-          try {
-            a.send(JSON.stringify({ type: 'redraw' }));
-          } catch {}
-        }
+        // 旧版 agent 不支持推送缓冲：让它重绘一次当前画面，避免新网页黑屏
+        this.sendToAgent(JSON.stringify({ type: 'redraw' }));
       }
     }
 
@@ -111,6 +119,7 @@ export class TerminalRoom extends DurableObject {
           return;
         }
         if (m.type === 'hello') {
+          const proto = await this.saveProto(m.proto);
           const meta = await this.saveMeta({
             name: m.name || '未命名终端',
             host: m.host,
@@ -119,17 +128,50 @@ export class TerminalRoom extends DurableObject {
             cwd: m.cwd,
           });
           this.broadcastWeb(JSON.stringify({ type: 'status', agent: true, meta }));
-          // 首个提示符可能在 WebSocket 建立前就已输出而被丢弃；缓冲为空时让 agent 触发一次重绘
-          if (this.buffer.length === 0) this.sendToAgent(JSON.stringify({ type: 'redraw' }));
+          if (proto >= 2) {
+            // agent 刚（重新）连上：让已连接的网页端重新同步一次终端输出
+            for (const w of this.ctx.getWebSockets('web')) {
+              const wa = w.deserializeAttachment() || {};
+              if (!wa.id) continue;
+              w.serializeAttachment({ ...wa, ready: false, reset: true });
+              this.sendToAgent(JSON.stringify({ type: 'web_join', id: wa.id }));
+            }
+          } else {
+            // 旧版 agent：至少触发一次重绘
+            this.sendToAgent(JSON.stringify({ type: 'redraw' }));
+          }
         } else if (m.type === 'exit') {
           this.broadcastWeb(JSON.stringify({ type: 'exit', code: m.code ?? null }));
+        } else if (m.type === 'replay') {
+          // agent 推送的回放数据：只发给目标网页端
+          const target = this.findWeb(m.to);
+          if (!target) return;
+          const ta = target.deserializeAttachment() || {};
+          try {
+            if (ta.reset) {
+              // 重连/重新同步时先让前端清屏，再写入回放内容，避免重复叠加
+              target.serializeAttachment({ ...ta, reset: false });
+              target.send(JSON.stringify({ type: 'reset' }));
+            }
+            const b64 = String(m.data || '');
+            if (b64) target.send(base64ToBytes(b64));
+          } catch {}
+        } else if (m.type === 'replay_done') {
+          const target = this.findWeb(m.to);
+          if (!target) return;
+          const ta = target.deserializeAttachment() || {};
+          try {
+            target.serializeAttachment({ ...ta, ready: true, reset: false });
+          } catch {}
         } else {
           this.broadcastWeb(message);
         }
       } else {
         const bytes = message instanceof Uint8Array ? message : new Uint8Array(message);
-        this.pushBuffer(bytes);
         for (const w of this.ctx.getWebSockets('web')) {
+          const wa = w.deserializeAttachment() || {};
+          // 还在等待回放的网页端先不接收实时输出（agent 回放里已经包含这些字节）
+          if (!wa.ready) continue;
           try {
             w.send(bytes);
           } catch {}
@@ -170,7 +212,7 @@ export class TerminalRoom extends DurableObject {
     if (att.role !== 'agent') return;
     const remaining = this.ctx.getWebSockets('agent').filter((s) => s !== ws).length;
     if (remaining > 0) return;
-    this.broadcastWeb(JSON.stringify({ type: 'status', agent: false, meta: this._meta }));
+    this.broadcastWeb(JSON.stringify({ type: 'status', agent: false, meta: await this.loadMeta() }));
   }
 
   async webSocketError(ws, error) {
@@ -179,30 +221,13 @@ export class TerminalRoom extends DurableObject {
 
   // ---------- 内部工具 ----------
 
-  pushBuffer(bytes) {
-    this.buffer.push(bytes);
-    this.bufferSize += bytes.byteLength;
-    while (this.bufferSize > MAX_BUFFER && this.buffer.length > 1) {
-      const dropped = this.buffer.shift();
-      this.bufferSize -= dropped.byteLength;
+  findWeb(id) {
+    if (!id) return null;
+    for (const w of this.ctx.getWebSockets('web')) {
+      const att = w.deserializeAttachment() || {};
+      if (att.id === id) return w;
     }
-    // 单块超大时直接截断保留尾部
-    if (this.buffer.length === 1 && this.buffer[0].byteLength > MAX_BUFFER) {
-      const tail = this.buffer[0].slice(this.buffer[0].byteLength - MAX_BUFFER);
-      this.buffer = [tail];
-      this.bufferSize = tail.byteLength;
-    }
-  }
-
-  concatBuffer() {
-    if (this.buffer.length === 1) return this.buffer[0];
-    const out = new Uint8Array(this.bufferSize);
-    let offset = 0;
-    for (const chunk of this.buffer) {
-      out.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    return out;
+    return null;
   }
 
   broadcastWeb(data) {
@@ -220,4 +245,11 @@ export class TerminalRoom extends DurableObject {
       } catch {}
     }
   }
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }

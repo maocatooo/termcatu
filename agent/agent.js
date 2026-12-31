@@ -536,9 +536,9 @@ class Session {
 
   /**
    * 通知终端里的 shell / 前台程序重绘当前画面。
-   * 网页端刷新或重连时，若服务端的回放缓冲已丢失（DO 休眠/重启），
-   * 只是同一尺寸的 resize 不会触发 SIGWINCH，这里先把 PTY 尺寸改小 1 再恢复，
-   * 确保内核向前台进程组发送 SIGWINCH，让 zsh/bash/全屏 TUI 重新输出当前画面。
+   * 例如刚接入的网页端没有可回放的历史输出时，只是同一尺寸的 resize 不会触发 SIGWINCH，
+   * 这里先把 PTY 尺寸改小 1 再恢复，确保内核向前台进程组发送 SIGWINCH，
+   * 让 zsh/bash/全屏 TUI 重新输出当前画面。
    */
   redraw() {
     if (!this.proc || !ptyLib) return;
@@ -571,6 +571,56 @@ let wsAgent;
 if (proxyUrl) {
   wsAgent = new URL(wsUrl).protocol === 'wss:' ? new HttpsProxyAgent(proxyUrl) : new HttpProxyAgent(proxyUrl);
 }
+// ---------- 终端回放缓冲（保存在 agent 端，由新接入的网页端触发推送） ----------
+
+const HISTORY_MAX = 256 * 1024;
+const REPLAY_CHUNK = 32 * 1024;
+const historyChunks = [];
+let historyBytes = 0;
+
+/** 记录终端输出（即使当前没有网页端连接），最多保留最近 HISTORY_MAX 字节 */
+function appendHistory(buf) {
+  if (!buf || !buf.length) return;
+  historyChunks.push(buf);
+  historyBytes += buf.length;
+  while (historyBytes > HISTORY_MAX && historyChunks.length > 1) {
+    const dropped = historyChunks.shift();
+    historyBytes -= dropped.length;
+  }
+  if (historyChunks.length === 1 && historyChunks[0].length > HISTORY_MAX) {
+    const tail = historyChunks[0].subarray(historyChunks[0].length - HISTORY_MAX);
+    historyChunks[0] = Buffer.from(tail);
+    historyBytes = historyChunks[0].length;
+  }
+}
+
+function getHistory() {
+  if (!historyChunks.length) return Buffer.alloc(0);
+  if (historyChunks.length === 1) return historyChunks[0];
+  return Buffer.concat(historyChunks, historyBytes);
+}
+
+/** 把回放数据分块发给服务端，由服务端只转发给对应的那个网页端 */
+function sendReplay(webId) {
+  const data = getHistory();
+  // 先发一条（可能为空的）replay 帧：服务端据此先让目标网页端清屏，再接收回放/实时输出
+  sendJson({ type: 'replay', to: webId, data: '' });
+  if (data.length) {
+    for (let off = 0; off < data.length; off += REPLAY_CHUNK) {
+      sendJson({
+        type: 'replay',
+        to: webId,
+        data: data.subarray(off, off + REPLAY_CHUNK).toString('base64'),
+      });
+    }
+    sendJson({ type: 'replay_done', to: webId });
+    return;
+  }
+  // 没有历史输出（例如 shell 刚启动）：先放行实时输出，再触发一次重绘
+  sendJson({ type: 'replay_done', to: webId });
+  session.redraw();
+}
+
 let ws = null;
 let attempt = 0;
 let reconnectTimer = null;
@@ -588,6 +638,7 @@ function sendJson(obj) {
 }
 
 session.onData = (buf) => {
+  appendHistory(buf);
   if (ws && ws.readyState === WebSocket.OPEN) {
     try {
       ws.send(buf);
@@ -603,6 +654,7 @@ session.onExit = (exitCode, signal) => {
 function hello() {
   sendJson({
     type: 'hello',
+    proto: 2,
     name: displayName,
     host: os.hostname(),
     os: `${prettyOs()} ${os.release()}`,
@@ -726,6 +778,11 @@ function handleControl(msg) {
     case 'redraw':
       session.redraw();
       break;
+    case 'web_join': {
+      // 新网页端接入（或 agent 重连后需要重新同步）：把最近输出推给该网页端
+      if (typeof msg.id === 'string' && msg.id) sendReplay(msg.id);
+      break;
+    }
     case 'ping':
       sendJson({ type: 'pong', t: msg.t ?? null });
       break;

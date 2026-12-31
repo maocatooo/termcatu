@@ -14,6 +14,10 @@
   </a>
 </p>
 
+<p align="center">
+  简体中文 | <a href="README.en.md">English</a>
+</p>
+
 ## 这是什么
 
 - **免费**：只用 Cloudflare Worker、静态资源和 Durable Object 免费额度，不需要服务器、域名、数据库。

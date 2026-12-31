@@ -1,4 +1,7 @@
 import { fmtCode, normalizeCode, getRecent, addRecent, clearRecent, setCurrentCode } from './recent.js';
+import { applyI18n, t } from './i18n.js';
+
+applyI18n();
 
 const $ = (sel) => document.querySelector(sel);
 const form = $('#join-form');
@@ -51,7 +54,7 @@ form.addEventListener('submit', (e) => {
   e.preventDefault();
   const code = normalizeCode(input.value);
   if (!code) {
-    errorEl.textContent = '连接码应为 12 位字母数字（如 XXXX-XXXX-XXXX），不含 I、O、0、1';
+    errorEl.textContent = t('app.invalidCode');
     input.focus();
     return;
   }

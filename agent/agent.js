@@ -34,26 +34,26 @@ const DEFAULT_SERVER = 'https://term.catu.cc';
 
 const HELP = `TERMCATU Agent
 
-用法:
-  termcatu [选项]          （npx termcatu 或全局安装后）
-  node agent.js [选项]     （在 agent 目录用源码运行）
+Usage:
+  termcatu [options]          (via npx termcatu or after a global install)
+  node agent.js [options]     (run from source in the agent directory)
 
-可选:
-  --server <url>      Worker 地址，默认 ${DEFAULT_SERVER}（本地调试用 http://127.0.0.1:8787）
-  --code <code>       指定连接码（12 位，字母数字，不含 I O 0 1），不传则每次启动随机生成
-  --code-file <path>   把当前连接码写入该文件（0600 权限），方便 systemd / 任务计划等服务化部署查看
-  --name <name>       页面上显示的名称，默认取主机名
-  --proxy <url>       通过 HTTP 代理连接 Worker，如 http://127.0.0.1:7890（也支持环境变量 HTTPS_PROXY 等）
-  --shell <path>      要启动的 shell，Windows 默认 powershell.exe，其他默认 $SHELL
-  --cwd <dir>         初始工作目录，默认当前目录
-  --cols <n> --rows <n> 初始终端尺寸，默认 120x30
-  -d, --daemon        转入后台运行，打印 PID / 连接码 / 日志路径后立即返回
-                      日志与连接码默认写到 ~/.termcatu/（Windows: %USERPROFILE%\\.termcatu\\）
+Options:
+  --server <url>       Worker URL, default ${DEFAULT_SERVER} (use http://127.0.0.1:8787 for local development)
+  --code <code>        Fixed connection code (12 chars, letters and digits, no I O 0 1); random on every start if omitted
+  --code-file <path>   Write the current connection code to this file (mode 0600) for systemd / Task Scheduler services
+  --name <name>        Name shown on the web page, defaults to the hostname
+  --proxy <url>        Connect to the Worker through an HTTP proxy, e.g. http://127.0.0.1:7890 (HTTPS_PROXY etc. are also honored)
+  --shell <path>       Shell to launch; defaults to powershell.exe on Windows and $SHELL elsewhere
+  --cwd <dir>          Initial working directory, defaults to the current directory
+  --cols <n> --rows <n> Initial terminal size, defaults to 120x30
+  -d, --daemon         Run in the background and return after printing PID / code / log path
+                       Log and code file are written to ~/.termcatu/ (Windows: %USERPROFILE%\\.termcatu\\)
 
-环境变量: TERMCATU_SERVER, TERMCATU_CODE, TERMCATU_CODE_FILE, TERMCATU_NAME, TERMCATU_SHELL, TERMCATU_CWD,
-          TERMCATU_PROXY, HTTPS_PROXY, HTTP_PROXY, ALL_PROXY
+Environment: TERMCATU_SERVER, TERMCATU_CODE, TERMCATU_CODE_FILE, TERMCATU_NAME, TERMCATU_SHELL, TERMCATU_CWD,
+             TERMCATU_PROXY, HTTPS_PROXY, HTTP_PROXY, ALL_PROXY
 
-启动后屏幕上会显示连接码，把它填到网页端即可连接。
+The connection code is printed on startup; enter it on the web page to connect.
 `;
 
 // ---------- 参数 ----------
@@ -217,7 +217,7 @@ if (args.d && !args['daemon-child']) {
     if (existsSync(paths.pidFile)) {
       const oldPid = Number.parseInt(readFileSync(paths.pidFile, 'utf8').trim(), 10);
       if (oldPid > 0 && pidAlive(oldPid)) {
-        console.error(`已有后台 agent 在运行 (PID ${oldPid})，请先停止: ${stopHint(oldPid)}`);
+        console.error(`A background agent is already running (PID ${oldPid}). Stop it first: ${stopHint(oldPid)}`);
         process.exit(1);
       }
       try {
@@ -232,7 +232,7 @@ if (args.d && !args['daemon-child']) {
       chmodSync(paths.dir, 0o700);
     } catch {}
   } catch (err) {
-    console.error(`无法创建后台目录 ${paths.dir}: ${err.message}`);
+    console.error(`Failed to create background directory ${paths.dir}: ${err.message}`);
     process.exit(1);
   }
 
@@ -252,7 +252,7 @@ if (args.d && !args['daemon-child']) {
       chmodSync(paths.logFile, 0o600);
     } catch {}
   } catch (err) {
-    console.error(`无法打开日志文件 ${paths.logFile}: ${err.message}`);
+    console.error(`Failed to open log file ${paths.logFile}: ${err.message}`);
     process.exit(1);
   }
 
@@ -286,17 +286,17 @@ if (args.d && !args['daemon-child']) {
   }
 
   if (!child.pid || (exited && !codeText)) {
-    console.error(`后台启动失败，请查看日志: ${paths.logFile}`);
+    console.error(`Failed to start in the background. Check the log: ${paths.logFile}`);
     process.exit(1);
   }
 
-  console.log('TERMCATU Agent 已转入后台运行');
-  console.log(`  PID    : ${child.pid}`);
-  console.log(`  Worker : ${serverShown}`);
-  if (codeText) console.log(`  连接码 : ${codeText}`);
-  console.log(`  连接码文件: ${codeFilePath}`);
-  console.log(`  日志   : ${paths.logFile}`);
-  console.log(`  停止   : ${stopHint(child.pid)}`);
+  console.log('TERMCATU Agent is now running in the background');
+  console.log(`  PID      : ${child.pid}`);
+  console.log(`  Worker   : ${serverShown}`);
+  if (codeText) console.log(`  Code     : ${codeText}`);
+  console.log(`  Code file: ${codeFilePath}`);
+  console.log(`  Log      : ${paths.logFile}`);
+  console.log(`  Stop     : ${stopHint(child.pid)}`);
   process.exit(0);
 }
 
@@ -316,7 +316,7 @@ const rawCode = args.code || process.env.TERMCATU_CODE;
 if (rawCode) {
   code = normalizeCode(String(rawCode));
   if (!code) {
-    console.error('连接码格式不正确：需要 12 位，只能包含 A-Z 和 2-9（不含 I O 0 1）');
+    console.error('Invalid connection code: must be 12 characters containing only A-Z and 2-9 (no I O 0 1)');
     process.exit(1);
   }
 } else {
@@ -324,24 +324,24 @@ if (rawCode) {
 }
 
 if (!server) {
-  console.error('--server 不能为空\n');
+  console.error('--server cannot be empty\n');
   console.error(HELP);
   process.exit(1);
 }
 if (!/^https?:\/\//i.test(server)) {
-  console.error('--server 必须以 http:// 或 https:// 开头');
+  console.error('--server must start with http:// or https://');
   process.exit(1);
 }
 let serverUrl;
 try {
   serverUrl = new URL(server);
 } catch {
-  console.error(`--server 地址不合法: ${server}`);
+  console.error(`Invalid --server URL: ${server}`);
   process.exit(1);
 }
 if (serverUrl.protocol === 'http:' && !isLocalOrPrivateHost(serverUrl.hostname)) {
-  console.error('出于安全考虑：公网地址必须使用 https://，否则连接码与终端内容会明文传输');
-  console.error(`如果要连接局域网/本机调试地址，请使用 http://127.0.0.1 或内网 IP；当前为: ${server}`);
+  console.error('For security, public hosts must use https://; otherwise the connection code and terminal data are sent in plaintext');
+  console.error(`For local/LAN debugging use http://127.0.0.1 or a private IP; got: ${server}`);
   process.exit(1);
 }
 
@@ -357,7 +357,7 @@ if (codeFile) {
       chmodSync(codeFile, 0o600);
     } catch {}
   } catch (err) {
-    console.error(`[agent] 无法写入连接码文件 ${codeFile}: ${err.message}`);
+    console.error(`[agent] Failed to write code file ${codeFile}: ${err.message}`);
   }
 }
 
@@ -368,7 +368,7 @@ if (daemonChild) {
     mkdirSync(dirname(pidFile), { recursive: true });
     writeFileSync(pidFile, `${process.pid}\n`, { mode: 0o600 });
   } catch (err) {
-    console.error(`[agent] 无法写入 PID 文件 ${pidFile}: ${err.message}`);
+    console.error(`[agent] Failed to write PID file ${pidFile}: ${err.message}`);
   }
   process.on('exit', () => {
     try {
@@ -423,11 +423,11 @@ if (rawProxy) {
   try {
     parsed = new URL(rawProxy);
   } catch {
-    console.error(`代理地址不合法: ${rawProxy}`);
+    console.error(`Invalid proxy URL: ${rawProxy}`);
     process.exit(1);
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    console.error(`不支持的代理协议 ${parsed.protocol}，请填写 HTTP 代理，如 http://127.0.0.1:7890`);
+    console.error(`Unsupported proxy protocol ${parsed.protocol}. Please use an HTTP proxy such as http://127.0.0.1:7890`);
     process.exit(1);
   }
   proxyUrl = parsed.toString();
@@ -504,7 +504,7 @@ class Session {
     proc.stdout.on('data', (d) => this.gen === gen && this.onData(d));
     proc.stderr.on('data', (d) => this.gen === gen && this.onData(d));
     proc.on('error', (err) => {
-      if (this.gen === gen) this.onData(Buffer.from(`\r\n[agent] 启动 shell 失败: ${err.message}\r\n`));
+      if (this.gen === gen) this.onData(Buffer.from(`\r\n[agent] Failed to start shell: ${err.message}\r\n`));
     });
     proc.on('exit', (exitCode) => {
       if (this.gen !== gen) return;
@@ -519,7 +519,7 @@ class Session {
       if (ptyLib) this.proc.write(buf.toString('utf8'));
       else this.proc.stdin.write(buf);
     } catch (err) {
-      log('写入失败:', err.message);
+      log('Write failed:', err.message);
     }
   }
 
@@ -647,7 +647,7 @@ session.onData = (buf) => {
 };
 
 session.onExit = (exitCode, signal) => {
-  log(`shell 已退出 (code=${exitCode}${signal ? `, signal=${signal}` : ''})`);
+  log(`Shell exited (code=${exitCode}${signal ? `, signal=${signal}` : ''})`);
   sendJson({ type: 'exit', code: exitCode });
 };
 
@@ -688,13 +688,13 @@ function connect() {
     if (ws !== sock) return;
     attempt = 0;
     lastAlive = Date.now();
-    log('已连接服务器，等待网页端输入连接码…');
+    log('Connected to server, waiting for a web client to enter the connection code…');
     hello();
     stopPing();
     pingTimer = setInterval(() => {
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       if (Date.now() - lastAlive > 45000) {
-        log('心跳超时，重新连接');
+        log('Heartbeat timed out, reconnecting');
         try {
           ws.terminate();
         } catch {}
@@ -731,27 +731,27 @@ function connect() {
     stopPing();
     if (shuttingDown) return;
     if (closeCode === 4001) {
-      console.error(`✖ 连接码 ****-****-${code.slice(-4)} 已被另一个 agent 占用，本进程退出。`);
+      console.error(`✖ Connection code ****-****-${code.slice(-4)} is already in use by another agent, exiting.`);
       shutdown('replaced');
       return;
     }
     const why = reason?.length ? ` ${reason.toString()}` : '';
-    log(`连接关闭 (${closeCode}${why})`);
+    log(`Connection closed (${closeCode}${why})`);
     scheduleReconnect();
   });
 
   sock.on('error', (err) => {
     if (ws !== sock) return;
     if (err.code === 'ECONNREFUSED' || err.code === 'ENOTFOUND' || err.code === 'ETIMEDOUT') {
-      log(`连接失败: ${err.message}`);
+      log(`Connection failed: ${err.message}`);
     } else {
-      log(`连接错误: ${err.message}`);
+      log(`Connection error: ${err.message}`);
     }
     if (!hintedTimeout && /handshake has timed out/i.test(err.message || '')) {
       hintedTimeout = true;
-      log('提示: 浏览器能打开站点但这里握手超时，多半是本机(node)到 Worker 的网络不通，而不是服务端问题。');
-      log('  可以试: 1) 给 agent 加代理  --proxy http://127.0.0.1:7890（换成你的代理 HTTP 端口）');
-      log('          2) 或打开代理软件的 TUN/全局模式后重试');
+      log('Hint: if the browser can open the site but the handshake times out here, it is usually a network issue between Node.js on this machine and the Worker, not a server issue.');
+      log('  Try: 1) run the agent through a proxy: --proxy http://127.0.0.1:7890 (use your proxy HTTP port)');
+      log('       2) or enable TUN/global mode in your proxy app and retry');
     }
   });
 }
@@ -772,7 +772,7 @@ function handleControl(msg) {
       break;
     }
     case 'restart':
-      log('收到重启 Shell 请求');
+      log('Received restart shell request');
       session.start();
       break;
     case 'redraw':
@@ -795,7 +795,7 @@ function scheduleReconnect() {
   if (shuttingDown) return;
   const delay = Math.min(1000 * 2 ** attempt, 30000) + Math.floor(Math.random() * 1000);
   attempt = Math.min(attempt + 1, 6);
-  log(`${Math.round(delay / 1000)} 秒后重连…`);
+  log(`Reconnecting in ${Math.round(delay / 1000)}s…`);
   reconnectTimer = setTimeout(connect, delay);
 }
 
@@ -818,23 +818,23 @@ process.on('SIGHUP', () => shutdown('SIGHUP'));
 const pretty = formatCode(code);
 const line = '═'.repeat(pretty.length + 16);
 
-log('TERMCATU Agent 已启动');
-log(`  系统   : ${prettyOs()} ${os.release()}`);
-log(`  Shell  : ${shell}${ptyLib ? '' : '  [降级模式: 无 PTY]'}`);
-log(`  目录   : ${cwd}`);
-log(`  Worker : ${server}`);
-if (proxyUrl) log(`  代理   : ${maskProxy(proxyUrl)}`);
-if (codeFile) log(`  码文件 : ${codeFile}`);
+log('TERMCATU Agent started');
+log(`  OS       : ${prettyOs()} ${os.release()}`);
+log(`  Shell    : ${shell}${ptyLib ? '' : '  [fallback mode: no PTY]'}`);
+log(`  Cwd      : ${cwd}`);
+log(`  Worker   : ${server}`);
+if (proxyUrl) log(`  Proxy    : ${maskProxy(proxyUrl)}`);
+if (codeFile) log(`  Code file: ${codeFile}`);
 if (daemonChild) {
   // 后台进程的 stdout 会写入日志文件，不把连接码明文写进日志
-  log('  连接码 : 已写入码文件（不在日志中显示，请查看上面的码文件）');
+  log('  Code     : written to the code file (not shown in logs; see the code file above)');
 } else {
   console.log('');
   console.log(`  ╔${line}╗`);
-  console.log(`  ║   连接码:  ${pretty}    ║`);
+  console.log(`  ║   Code:  ${pretty}      ║`);
   console.log(`  ╚${line}╝`);
   console.log('');
-  log(`在网页端输入上面的连接码即可连接本机终端（连接码每次启动都会变化）`);
+  log('Enter the code above on the web page to connect to this computer (a new code is generated on every start)');
 }
 
 connect();

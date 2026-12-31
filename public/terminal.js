@@ -1,6 +1,9 @@
 import { Terminal } from './vendor/xterm.mjs';
 import { FitAddon } from './vendor/addon-fit.mjs';
 import { fmtCode, normalizeCode, addRecent, setRecentName, getCurrentCode } from './recent.js';
+import { applyI18n, t } from './i18n.js';
+
+applyI18n();
 
 const code = normalizeCode(getCurrentCode());
 if (!code) {
@@ -94,7 +97,7 @@ function showFatal(title, desc) {
   elFatalTitle.textContent = title;
   elFatalDesc.textContent = desc;
   elFatal.classList.remove('hidden');
-  setPill('offline', '连接失败');
+  setPill('offline', t('status.failed'));
   elConnInfo.textContent = fmtCode(code);
   try {
     ws?.close();
@@ -105,24 +108,24 @@ function refreshUi() {
   if (fatal) return;
   const wsOpen = ws && ws.readyState === WebSocket.OPEN;
   if (!wsOpen) {
-    setPill('offline', '已断开');
-    elConnInfo.textContent = '连接已断开，正在重连…';
-    showOverlay('连接已断开，正在重连…');
+    setPill('offline', t('status.disconnected'));
+    elConnInfo.textContent = t('conn.disconnectedReconnecting');
+    showOverlay(t('overlay.disconnectedReconnecting'));
     return;
   }
   if (shellExited) {
-    setPill('offline', 'Shell 已退出');
-    elConnInfo.textContent = '点击右上角「重启 Shell」重新打开';
-    showOverlay('Shell 已退出，点击右上角「重启 Shell」重新打开');
+    setPill('offline', t('status.shellExited'));
+    elConnInfo.textContent = t('conn.restartHint');
+    showOverlay(t('overlay.shellExited'));
     return;
   }
   if (!agentOnline) {
-    setPill('offline', '等待电脑端');
-    elConnInfo.textContent = '已连到服务器，等待电脑端 agent 上线…';
-    showOverlay('电脑端离线，等待 agent 重新连接…');
+    setPill('offline', t('status.waiting'));
+    elConnInfo.textContent = t('conn.waitingAgent');
+    showOverlay(t('overlay.agentOffline'));
     return;
   }
-  setPill('online', '在线');
+  setPill('online', t('status.online'));
   elConnInfo.textContent = `${lastSize.cols}×${lastSize.rows}`;
   hideOverlay();
 }
@@ -198,19 +201,16 @@ async function connect() {
     ws = null;
   }
 
-  setPill('offline', '连接中');
-  elConnInfo.textContent = `连接码 ${fmtCode(code)}`;
-  showOverlay('正在连接…');
+  setPill('offline', t('status.connecting'));
+  elConnInfo.textContent = t('conn.code', { code: fmtCode(code) });
+  showOverlay(t('overlay.connecting'));
 
   // 预检：连接码不存在/从未有过 agent 时直接提示，不必等 WebSocket
   try {
     const res = await fetch(`/api/room?code=${encodeURIComponent(code)}`, { cache: 'no-store' });
     if (seq !== connectSeq) return;
     if (res.status === 404) {
-      showFatal(
-        '连接码无效',
-        '这个连接码不存在，或者电脑端 agent 已经退出。电脑端每次重启都会生成新的连接码，请查看电脑屏幕上的最新连接码。',
-      );
+      showFatal(t('fatal.invalidTitle'), t('fatal.invalidDesc'));
       return;
     }
   } catch {
@@ -255,11 +255,11 @@ async function connect() {
     ws = null;
     if (fatal) return;
     if (ev.code === 4004) {
-      showFatal('连接码无效', '这个连接码不存在，或者电脑端 agent 已经退出。电脑端每次重启都会生成新的连接码，请查看电脑屏幕上的最新连接码。');
+      showFatal(t('fatal.invalidTitle'), t('fatal.invalidDesc'));
       return;
     }
     if (!openedOnce && attempt >= 4) {
-      showFatal('无法连接到服务器', '多次尝试连接服务器都失败了，请检查网络后重试。');
+      showFatal(t('fatal.serverTitle'), t('fatal.serverDesc'));
       return;
     }
     refreshUi();
@@ -271,7 +271,7 @@ function handleControl(msg) {
   switch (msg.type) {
     case 'error': {
       if (msg.reason === 'no_agent') {
-        showFatal('连接码无效', '这个连接码不存在，或者电脑端 agent 已经退出。电脑端每次重启都会生成新的连接码，请查看电脑屏幕上的最新连接码。');
+        showFatal(t('fatal.invalidTitle'), t('fatal.invalidDesc'));
       }
       break;
     }
@@ -279,7 +279,7 @@ function handleControl(msg) {
       agentOnline = Boolean(msg.agent);
       const meta = msg.meta;
       if (meta) {
-        const name = meta.name || '终端';
+        const name = meta.name || t('term.defaultName');
         elName.textContent = name;
         const parts = [meta.os, meta.host, meta.shell].filter(Boolean);
         elHost.textContent = parts.join(' · ');
@@ -298,7 +298,7 @@ function handleControl(msg) {
         // 电脑端掉线后给它 90 秒重连时间；超时说明 agent 重启换了连接码
         clearTimeout(offlineTimer);
         offlineTimer = setTimeout(() => {
-          showFatal('电脑端已离线', '电脑上的 agent 已断开连接。如果它重启过，连接码会变化，请查看电脑屏幕上的新连接码。');
+          showFatal(t('fatal.offlineTitle'), t('fatal.offlineDesc'));
         }, 90000);
       }
       refreshUi();
@@ -306,8 +306,8 @@ function handleControl(msg) {
     }
     case 'exit': {
       shellExited = true;
-      const exitCode = msg.code == null ? '未知' : msg.code;
-      term.write(`\r\n\x1b[33m[shell 已退出，退出码 ${exitCode}]\x1b[0m\r\n`);
+      const exitCode = msg.code == null ? t('exit.unknown') : msg.code;
+      term.write(`\r\n\x1b[33m${t('exit.message', { code: exitCode })}\x1b[0m\r\n`);
       refreshUi();
       break;
     }
@@ -331,7 +331,7 @@ function scheduleReconnect() {
   clearTimeout(reconnectTimer);
   const delay = Math.min(1000 * 2 ** attempt, 15000) + Math.floor(Math.random() * 500);
   attempt = Math.min(attempt + 1, 10);
-  elConnInfo.textContent = `连接已断开，${Math.ceil(delay / 1000)} 秒后重连…`;
+  elConnInfo.textContent = t('conn.reconnectIn', { sec: Math.ceil(delay / 1000) });
   reconnectTimer = setTimeout(connect, delay);
 }
 
@@ -358,7 +358,7 @@ $('#btn-restart').addEventListener('click', () => {
     connect();
     return;
   }
-  if (!confirm('重启远端 Shell？当前 shell 会话中的前台进程会被终止。')) return;
+  if (!confirm(t('confirm.restart'))) return;
   shellExited = false;
   ws.send(JSON.stringify({ type: 'restart' }));
   refreshUi();

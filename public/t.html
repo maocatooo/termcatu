@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>终端 · TERMCATU</title>
+    <title data-i18n="term.title">终端 · TERMCATU</title>
     <link rel="icon" href="/icon-light.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon-light-32.png" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-light.png" />
@@ -14,33 +14,33 @@
   <body class="term-page">
     <header class="topbar term-topbar">
       <div class="term-title">
-        <a class="btn btn-ghost btn-sm" href="/" title="返回，输入新的连接码">← 返回</a>
-        <span class="name" id="term-name">终端</span>
+        <a class="btn btn-ghost btn-sm" href="/" title="返回，输入新的连接码" data-i18n="term.back" data-i18n-title="term.backTitle">← 返回</a>
+        <span class="name" id="term-name" data-i18n="term.defaultName">终端</span>
         <span class="host" id="term-host"></span>
       </div>
       <div class="topbar-actions">
-        <span class="pill" id="status-pill"><span class="dot"></span><span id="status-text">连接中</span></span>
-        <button class="btn btn-sm" id="btn-reconnect" title="重新建立 WebSocket 连接（不会重启 shell）">重连</button>
-        <button class="btn btn-sm" id="btn-restart" title="重启远端 shell">重启 Shell</button>
+        <span class="pill" id="status-pill"><span class="dot"></span><span id="status-text" data-i18n="status.connecting">连接中</span></span>
+        <button class="btn btn-sm" id="btn-reconnect" title="重新建立 WebSocket 连接（不会重启 shell）" data-i18n="term.reconnect" data-i18n-title="term.reconnectTitle">重连</button>
+        <button class="btn btn-sm" id="btn-restart" title="重启远端 shell" data-i18n="term.restart" data-i18n-title="term.restartTitle">重启 Shell</button>
       </div>
     </header>
 
     <div class="term-wrap">
       <div id="terminal"></div>
       <div class="term-overlay" id="overlay">
-        <div class="box"><span class="spinner"></span><span id="overlay-text">正在连接…</span></div>
+        <div class="box"><span class="spinner"></span><span id="overlay-text" data-i18n="overlay.connecting">正在连接…</span></div>
       </div>
       <div class="term-fatal hidden" id="fatal">
         <div class="card">
-          <h1 id="fatal-title">连接失败</h1>
+          <h1 id="fatal-title" data-i18n="term.failed">连接失败</h1>
           <p class="sub" id="fatal-desc"></p>
-          <a class="btn btn-primary btn-block" href="/">返回重新输入连接码</a>
+          <a class="btn btn-primary btn-block" href="/" data-i18n="term.backToCode">返回重新输入连接码</a>
         </div>
       </div>
     </div>
 
     <footer class="term-statusbar">
-      <span id="conn-info">未连接</span>
+      <span id="conn-info" data-i18n="term.disconnected">未连接</span>
     </footer>
 
     <script type="module" src="/terminal.js"></script>

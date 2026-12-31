@@ -40,9 +40,31 @@ Cloudflare Worker + Durable Object（按连接码配对与转发）
 
 > Durable Object 只负责把网页端和 agent 的 WebSocket 连接配对并互相转发，以及保存很小的终端信息（名称、系统、shell、初始目录）；终端输出缓冲不放在云端。
 
+## 直接使用在线服务
+
+已经部署了一个免费可用的在线实例：**<https://term.catu.cc/>**，打开浏览器就能用，不需要注册 Cloudflare、也不需要自己部署。
+
+agent 默认连接的就是这个服务，所以直接启动 agent 并输入连接码即可：
+
+```bash
+# 从源码运行
+git clone https://github.com/maocatooo/termcatu.git
+cd termcatu
+npm install
+node agent/agent.js
+```
+
+或者通过 npx：
+
+```bash
+npx termcatu
+```
+
+启动后终端会打印一个连接码，形如 `PZNC-YSMW-JYYT`。**连接码每次启动都会重新生成**，也可以用 `--code` 固定。然后在浏览器打开 <https://term.catu.cc/> 输入连接码即可。
+
 ## 一键部署到 Cloudflare
 
-点击顶部的 **Deploy to Cloudflare** 按钮，登录 Cloudflare 账号并按提示确认即可。部署完成后 Cloudflare 会给出一个地址，例如：
+想部署自己的实例？点击顶部的 **Deploy to Cloudflare** 按钮，登录 Cloudflare 账号并按提示确认即可。部署完成后 Cloudflare 会给出一个地址，例如：
 
 ```text
 https://termcatu.<你的子域>.workers.dev
@@ -66,28 +88,27 @@ npm run deploy
 
 ### 1. 在电脑上启动 agent
 
-`--server` 填你自己的 Worker 地址。仓库里 agent 默认连的是作者部署的 `https://term.catu.cc`，自己部署后请替换成你的地址。
+agent 默认连接在线服务 `https://term.catu.cc`；如果你部署了自己的 Worker，用 `--server` 指向它即可。
 
 从源码运行：
 
 ```bash
-git clone https://github.com/maocatooo/termcatu.git
-cd termcatu
-npm install
+node agent/agent.js
+# 或连接你自己的 Worker：
 node agent/agent.js --server https://termcatu.<你的子域>.workers.dev
 ```
 
 或者通过 npx：
 
 ```bash
+npx termcatu
+# 或连接你自己的 Worker：
 npx termcatu --server https://termcatu.<你的子域>.workers.dev
 ```
 
-启动后终端会打印一个连接码，形如 `PZNC-YSMW-JYYT`。**连接码每次启动都会重新生成**，也可以用 `--code` 固定。
-
 ### 2. 在网页端输入连接码
 
-打开部署好的 Worker 地址，输入电脑上显示（或码文件里）的连接码，即可进入终端。
+打开 <https://term.catu.cc/>（或你自己的 Worker 地址），输入电脑上显示（或码文件里）的连接码，即可进入终端。
 
 - 连接码不放在 URL 里，只保存在浏览器本地；最近连过的连接码会记录在浏览器中。
 - 同一连接码只保留最新启动的 agent，旧进程会被顶下线。

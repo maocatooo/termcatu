@@ -40,9 +40,31 @@ Agent on your computer (launches local shell, manages session and replay buffer)
 
 > The Durable Object only pairs and relays the browser and agent WebSockets, and keeps a tiny amount of terminal info (name, OS, shell, initial cwd). Terminal output is not stored in the cloud.
 
+## Use the hosted service directly
+
+A free public instance is already deployed at **<https://term.catu.cc/>** — just open it in a browser, no Cloudflare account or deployment needed.
+
+The agent connects to this server by default, so start it and enter the connection code:
+
+```bash
+# from source
+git clone https://github.com/maocatooo/termcatu.git
+cd termcatu
+npm install
+node agent/agent.js
+```
+
+Or with npx:
+
+```bash
+npx termcatu
+```
+
+The agent prints a connection code like `PZNC-YSMW-JYYT`. **A new code is generated on every start**; use `--code` to keep it fixed. Then open <https://term.catu.cc/> and enter the code.
+
 ## One-click deploy to Cloudflare
 
-Click the **Deploy to Cloudflare** button above, sign in to your Cloudflare account and confirm. Cloudflare will give you an address like:
+Want your own instance? Click the **Deploy to Cloudflare** button above, sign in to your Cloudflare account and confirm. Cloudflare will give you an address like:
 
 ```text
 https://termcatu.<your-subdomain>.workers.dev
@@ -66,28 +88,27 @@ The Worker URL is printed after a successful deploy, for example `https://termca
 
 ### 1. Start the agent on your computer
 
-Pass your own Worker URL to `--server`. The agent defaults to `https://term.catu.cc` (the author's deployment); replace it with your own address after deploying.
+The agent uses the hosted service `https://term.catu.cc` by default. If you deployed your own instance, pass its URL with `--server`.
 
 From source:
 
 ```bash
-git clone https://github.com/maocatooo/termcatu.git
-cd termcatu
-npm install
+node agent/agent.js
+# or with your own Worker:
 node agent/agent.js --server https://termcatu.<your-subdomain>.workers.dev
 ```
 
 Or with npx:
 
 ```bash
+npx termcatu
+# or with your own Worker:
 npx termcatu --server https://termcatu.<your-subdomain>.workers.dev
 ```
 
-The agent prints a connection code like `PZNC-YSMW-JYYT`. **A new code is generated on every start**; use `--code` to keep it fixed.
-
 ### 2. Enter the code in the browser
 
-Open your deployed Worker URL and enter the connection code shown on your computer (or in the code file) to open the terminal.
+Open <https://term.catu.cc/> (or your own Worker URL) and enter the connection code shown on your computer (or in the code file) to open the terminal.
 
 - The code is never put in the URL; it is kept in browser local storage, and recently used codes are remembered in the browser.
 - Only the latest agent with a given code stays connected; older processes are kicked out.

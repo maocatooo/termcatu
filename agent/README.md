@@ -3,6 +3,8 @@
 把本机终端（Windows PowerShell / Linux、macOS 的 shell）通过 Cloudflare Worker 暴露出去的 agent 端。
 启动后生成 12 位连接码，在 TERMCATU 网页端输入连接码即可操作这台电脑。
 
+在线服务已部署在 **<https://term.catu.cc/>**，打开浏览器即可使用；agent 默认连接这个地址，无需额外配置。
+
 ## 使用
 
 ```bash

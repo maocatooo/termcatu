@@ -18,8 +18,6 @@
   English | <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-## What is this
-
 - **Free**: uses only Cloudflare Workers, static assets and Durable Objects free tier. No server, domain or database required.
 - **No accounts or passwords**: the agent on your computer generates a 12-character connection code on startup. Enter that code in the browser and the two sides are connected.
 - **Real terminal**: the agent launches a local shell (PowerShell / bash / zsh, etc.) through a PTY, with full-screen apps, resize and reconnect support.
@@ -120,17 +118,17 @@ Open <https://term.catu.cc/> (or your own Worker URL) and enter the connection c
 node agent/agent.js [options]
 ```
 
-| Option | Description |
-| --- | --- |
-| `--server <url>` | Worker URL, default `https://term.catu.cc`; use `http://127.0.0.1:8787` for local dev |
-| `--code <code>` | Fixed connection code (12 chars, letters/digits without `I O 0 1`); random on each start if omitted |
-| `--name <name>` | Display name on the web page, defaults to hostname |
-| `--proxy <url>` | Connect to the Worker through an HTTP proxy, e.g. `http://127.0.0.1:7890` |
-| `--shell <path>` | Shell to launch; `powershell.exe` on Windows, `$SHELL` on Linux/macOS by default |
-| `--cwd <dir>` | Initial working directory, defaults to the current directory |
-| `--cols <n> --rows <n>` | Initial terminal size, default `120x30` |
-| `--code-file <path>` | Write the current connection code to this file (permissions 0600) |
-| `-d`, `--daemon` | Run in the background, print PID / code / log path and return |
+| Option                  | Description                                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------------------------- |
+| `--server <url>`        | Worker URL, default `https://term.catu.cc`; use `http://127.0.0.1:8787` for local dev               |
+| `--code <code>`         | Fixed connection code (12 chars, letters/digits without `I O 0 1`); random on each start if omitted |
+| `--name <name>`         | Display name on the web page, defaults to hostname                                                  |
+| `--proxy <url>`         | Connect to the Worker through an HTTP proxy, e.g. `http://127.0.0.1:7890`                           |
+| `--shell <path>`        | Shell to launch; `powershell.exe` on Windows, `$SHELL` on Linux/macOS by default                    |
+| `--cwd <dir>`           | Initial working directory, defaults to the current directory                                        |
+| `--cols <n> --rows <n>` | Initial terminal size, default `120x30`                                                             |
+| `--code-file <path>`    | Write the current connection code to this file (permissions 0600)                                   |
+| `-d`, `--daemon`        | Run in the background, print PID / code / log path and return                                       |
 
 Environment variables: `TERMCATU_SERVER`, `TERMCATU_CODE`, `TERMCATU_CODE_FILE`, `TERMCATU_NAME`, `TERMCATU_SHELL`, `TERMCATU_CWD`, `TERMCATU_PROXY`, and `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`.
 
@@ -231,6 +229,7 @@ Yes. `http://` is allowed only for local or LAN addresses; public addresses requ
 - The agent runs the shell as the current user. **Do not run it as root / Administrator.**
 - The agent strips its internal environment variables (connection code, code file path, proxy) from the shell child process; the code and log files are created owner-readable only.
 - Terminal output replay stays in the agent's memory on your computer and is never written to Cloudflare storage.
+- The agent exits automatically if no web client connects within 1 hour of startup, or if no web client has been connected for 3 consecutive days. Service managers installed by the deploy scripts will not restart it after a normal exit.
 
 ## Project layout
 

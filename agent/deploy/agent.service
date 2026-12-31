@@ -8,7 +8,8 @@ Type=simple
 WorkingDirectory=/opt/termcatu/agent
 EnvironmentFile=/etc/agent.env
 ExecStart=/usr/bin/node agent.js --code-file /run/agent/code
-Restart=always
+# 正常退出（如 3 天无人访问自动退出）不重启；异常崩溃才重启
+Restart=on-failure
 RestartSec=3
 # 连接码写到 /run/agent/code，服务停止时自动清理
 RuntimeDirectory=agent

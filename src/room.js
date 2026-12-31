@@ -209,6 +209,11 @@ export class TerminalRoom extends DurableObject {
       ws.close(code && code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1000, reason || '');
     } catch {}
     const att = ws.deserializeAttachment() || {};
+    if (att.role === 'web') {
+      // 通知 agent 该网页端已断开，用于「3 天无人访问自动退出」判定
+      if (att.id) this.sendToAgent(JSON.stringify({ type: 'web_leave', id: att.id }));
+      return;
+    }
     if (att.role !== 'agent') return;
     const remaining = this.ctx.getWebSockets('agent').filter((s) => s !== ws).length;
     if (remaining > 0) return;

@@ -75,7 +75,10 @@ EOF
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
-  <true/>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
   <key>StandardOutPath</key>
   <string>$(xml_escape "$LOG_FILE")</string>
   <key>StandardErrorPath</key>

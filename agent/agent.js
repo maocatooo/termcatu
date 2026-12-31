@@ -193,7 +193,7 @@ function isLocalOrPrivateHost(hostname) {
 function shellEnv(extra = {}) {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (/^termcatu_(code|code_file|proxy)$/i.test(k)) continue;
+    if (/^termcatu_(code|code_file|proxy|idle_timeout_ms|first_connect_timeout_ms)$/i.test(k)) continue;
     env[k] = v;
   }
   return { ...env, ...extra };
@@ -629,6 +629,50 @@ let lastAlive = Date.now();
 let shuttingDown = false;
 let hintedTimeout = false;
 
+// ---------- 无人访问自动退出（安全措施） ----------
+// 1) 刚启动后 1 小时内没有任何网页端连接过，直接退出；
+// 2) 连续 3 天没有任何网页端连接时自动退出，避免长期无人使用时 agent 一直挂着。
+// 均可通过环境变量覆盖（测试用）。
+const FIRST_CONNECT_TIMEOUT_MS = (() => {
+  const n = Number(process.env.TERMCATU_FIRST_CONNECT_TIMEOUT_MS);
+  return Number.isFinite(n) && n > 0 ? n : 60 * 60 * 1000;
+})();
+const IDLE_TIMEOUT_MS = (() => {
+  const n = Number(process.env.TERMCATU_IDLE_TIMEOUT_MS);
+  return Number.isFinite(n) && n > 0 ? n : 3 * 24 * 60 * 60 * 1000;
+})();
+const IDLE_CHECK_INTERVAL_MS = Math.min(
+  60 * 1000,
+  Math.max(200, Math.floor(Math.min(IDLE_TIMEOUT_MS, FIRST_CONNECT_TIMEOUT_MS) / 10)),
+);
+const startedAt = Date.now();
+let everConnected = false;
+const activeWebIds = new Set();
+let lastWebActivityAt = Date.now();
+
+function noteWebActivity() {
+  lastWebActivityAt = Date.now();
+}
+
+function checkIdleExit() {
+  if (shuttingDown) return;
+  // 有网页端连着时持续刷新活跃时间（即使一直没人操作也不算无人访问）
+  if (activeWebIds.size > 0 && ws && ws.readyState === WebSocket.OPEN) {
+    noteWebActivity();
+    return;
+  }
+  if (!everConnected && Date.now() - startedAt >= FIRST_CONNECT_TIMEOUT_MS) {
+    log('No web client connected within 1 hour of startup, exiting');
+    shutdown('first-connect-timeout');
+    return;
+  }
+  if (Date.now() - lastWebActivityAt < IDLE_TIMEOUT_MS) return;
+  log('No web client connected for 3 days, exiting');
+  shutdown('idle-timeout');
+}
+
+setInterval(checkIdleExit, IDLE_CHECK_INTERVAL_MS);
+
 function sendJson(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     try {
@@ -728,6 +772,8 @@ function connect() {
   sock.on('close', (closeCode, reason) => {
     if (ws !== sock) return;
     ws = null;
+    activeWebIds.clear();
+    noteWebActivity();
     stopPing();
     if (shuttingDown) return;
     if (closeCode === 4001) {
@@ -780,7 +826,20 @@ function handleControl(msg) {
       break;
     case 'web_join': {
       // 新网页端接入（或 agent 重连后需要重新同步）：把最近输出推给该网页端
-      if (typeof msg.id === 'string' && msg.id) sendReplay(msg.id);
+      if (typeof msg.id === 'string' && msg.id) {
+        activeWebIds.add(msg.id);
+        everConnected = true;
+        noteWebActivity();
+        sendReplay(msg.id);
+      }
+      break;
+    }
+    case 'web_leave': {
+      // 网页端断开：记录活跃时间；全部断开后开始计算 3 天无人访问时间
+      if (typeof msg.id === 'string' && msg.id) {
+        activeWebIds.delete(msg.id);
+        noteWebActivity();
+      }
       break;
     }
     case 'ping':

@@ -53,7 +53,7 @@ function startAgent(extra = []) {
 
 async function waitCode(proc, timeout = 12000) {
   return waitFor(() => {
-    const m = proc.log.match(/连接码:\s+([A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})/);
+    const m = proc.log.match(/(?:连接码|Code)\s*:\s+([A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})/);
     return m ? m[1].replace(/-/g, '') : null;
   }, timeout, 100);
 }

@@ -18,7 +18,6 @@
   <a href="README.md">English</a> | 简体中文
 </p>
 
-## 这是什么
 
 - **免费**：只用 Cloudflare Worker、静态资源和 Durable Object 免费额度，不需要服务器、域名、数据库。
 - **无需账号密码**：电脑端 agent 启动时生成 12 位连接码，在网页端输入连接码，双方就连通了。
@@ -231,6 +230,7 @@ node agent/agent.js --server https://termcatu.<你的子域>.workers.dev --proxy
 - agent 以当前用户身份运行 shell，**不建议用 root / 管理员身份运行**。
 - agent 会把内部环境变量（连接码、码文件路径、代理）从 shell 子进程环境中剔除；码文件和日志按仅当前用户可读的权限创建。
 - 终端输出回放只保存在本机 agent 内存中，不会写入 Cloudflare 存储。
+- agent 在刚启动后 1 小时内没有任何网页端连接过，或连续 3 天没有网页端连接时，会自动退出；通过部署脚本安装的服务管理器在正常退出后不会自动拉起它。
 
 ## 目录结构
 
